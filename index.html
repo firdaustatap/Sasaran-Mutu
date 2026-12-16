@@ -1,881 +1,115 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sistem Administrasi Organisasi & Kinerja Distributor</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    @media print {
-      .no-print { display: none !important; }
-      body { background: #ffffff !important; }
-      .print-shadow-none { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+const TABLES_SCHEMA = {
+  tb_jabatan: ["Kode_Jabatan", "Nama_Jabatan", "Departemen", "Level_Jabatan", "Atasan_Jabatan", "Kuota_Formasi", "Tujuan_Jabatan", "Status_Aktif"],
+  tb_karyawan: ["NIK", "Nama_Lengkap", "Kode_Jabatan", "Atasan_NIK", "Jenis_Kelamin", "Tanggal_Masuk", "Status_Kerja", "No_WhatsApp", "Email", "Status_Aktif"],
+  tb_jobdesk: ["ID_Jobdesk", "Kode_Jabatan", "Jenis_Aspek", "Frekuensi", "Uraian_Jobdesk", "Output_Dokumen", "Status_Aktif"],
+  tb_wla: ["ID_WLA", "Kode_Jabatan", "ID_Jobdesk", "Frekuensi", "Uraian_Aktivitas", "Satuan_Output", "Volume_Bulanan", "Norma_Waktu_Menit", "Total_Menit_Bln", "Kebutuhan_FTE"],
+  tb_user: ["ID_User", "NIK", "Username", "Password", "Role_Akses", "Akses_Modul", "Status_Akun", "Last_Login"],
+  tb_sasaran_mutu: ["Kode_SM", "Departemen", "PIC_Jabatan", "Sasaran_Mutu", "Indikator", "Satuan", "Target_Mutu", "Batas_Toleransi", "Polaritas", "Periode_Review", "Status_Aktif"],
+  tb_kpi: ["Kode_KPI", "Kode_Jabatan", "Kode_SM", "Perspektif_BSC", "Nama_KPI", "Formula", "Satuan", "Target", "Bobot_Persen", "Polaritas", "Sumber_Data", "Status_Aktif"],
+  tb_realisasi_kpi: ["ID_Realisasi_KPI", "Periode", "NIK", "Kode_KPI", "Target", "Realisasi", "Pencapaian_Persen", "Skor_KPI", "Bobot", "Nilai_Terbobot"],
+  tb_absensi_rekap: ["ID_Absensi", "Periode", "NIK", "Hari_Kerja_Efektif", "Jumlah_Hadir", "Persen_Hadir", "Kali_Terlambat", "Hari_Alpha", "Tingkat_SP", "Skor_Absensi"],
+  tb_penilaian_kinerja: ["ID_Evaluasi", "Periode", "NIK", "Penilai_NIK", "Skor_KPI_60", "Skor_Kompetensi_25", "Skor_Absensi_15", "Nilai_Akhir", "Predikat", "Status_Approval", "Catatan_Rekomendasi"]
+};
+
+function doGet(e) {
+  return processApiRequest({ action: "getAll" });
+}
+
+function doPost(e) {
+  let payload = {};
+  try {
+    if (e && e.postData && e.postData.contents) {
+      payload = JSON.parse(e.postData.contents);
     }
-  </style>
-</head>
-<body class="bg-slate-100 text-slate-800 font-sans">
+  } catch (err) {
+    return buildJson({ status: "error", message: "Format JSON tidak valid: " + err.message });
+  }
+  return processApiRequest(payload);
+}
 
-  <!-- TOP HEADER & API CONNECTION BAR -->
-  <header class="bg-[#1B365D] text-white shadow-md no-print">
-    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-      <div>
-        <h1 class="text-xl font-bold tracking-tight">SISTEM ADMINISTRASI ORGANISASI & KINERJA DISTRIBUTOR</h1>
-        <p class="text-xs text-slate-300">Sasaran Mutu • Jobdesk • KPI • Workload Analysis (ABK) • Penilaian Kinerja (60/25/15) & Laporan</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input id="apiUrlInput" type="text" placeholder="Tempel URL Web App Google Apps Script di sini..."
-          class="text-xs text-slate-900 bg-white px-3 py-2 rounded w-64 sm:w-80 focus:outline-none" />
-        <button onclick="saveApiUrl()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded">
-          Hubungkan Sheet
-        </button>
-        <span id="connBadge" class="text-xs px-2.5 py-1.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40">
-          Mode Lokal / Demo
-        </span>
-      </div>
-    </div>
+function processApiRequest(payload) {
+  const lock = LockService.getScriptLock();
+  lock.tryLock(10000);
 
-    <!-- NAVIGATION TABS -->
-    <nav class="bg-[#102A43] border-t border-slate-700">
-      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto gap-1 py-2 text-xs font-semibold">
-        <button onclick="switchTab('dashboard')" id="btn-dashboard" class="tab-btn px-3.5 py-2 rounded bg-sky-600 text-white">Dashboard & Report</button>
-        <button onclick="switchTab('mutu')" id="btn-mutu" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">1. Sasaran Mutu</button>
-        <button onclick="switchTab('jobdesk')" id="btn-jobdesk" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">2. Jobdesk</button>
-        <button onclick="switchTab('kpi')" id="btn-kpi" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">3. Kamus KPI</button>
-        <button onclick="switchTab('wla')" id="btn-wla" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">4. Workload Analysis</button>
-        <button onclick="switchTab('import')" id="btn-import" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">5. Tarik Data Sistem Luar</button>
-        <button onclick="switchTab('evaluasi')" id="btn-evaluasi" class="tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800">6. Penilaian Kinerja</button>
-      </div>
-    </nav>
-  </header>
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const action = payload.action || "getAll";
 
-  <!-- MAIN CONTENT CONTAINER -->
-  <main class="max-w-7xl mx-auto px-4 py-6">
-
-    <!-- TAB: DASHBOARD & REPORT -->
-    <section id="tab-dashboard" class="tab-panel space-y-6">
-      <div class="flex justify-between items-center">
-        <div>
-          <h2 class="text-lg font-bold text-slate-900">Ringkasan Eksekutif Organisasi & Kinerja</h2>
-          <p class="text-xs text-slate-500">Laporan terpadu hasil sinkronisasi data operasional, beban kerja FTE, dan evaluasi SDM</p>
-        </div>
-        <button onclick="window.print()" class="no-print bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-4 py-2 rounded shadow">
-          Cetak / Simpan PDF Report
-        </button>
-      </div>
-
-      <!-- KPI CARDS -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-[#1B365D] print-shadow-none">
-          <div class="text-xs font-semibold text-slate-500">SASARAN MUTU TERCAPAI</div>
-          <div id="cardMutu" class="text-2xl font-bold text-slate-900 mt-1">3 / 4</div>
-          <div class="text-xs text-emerald-600 mt-1">Mengacu ISO 9001:2015</div>
-        </div>
-        <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-sky-600 print-shadow-none">
-          <div class="text-xs font-semibold text-slate-500">TOTAL KEBUTUHAN SDM (FTE)</div>
-          <div id="cardFte" class="text-2xl font-bold text-slate-900 mt-1">0.00 FTE</div>
-          <div id="cardEksisting" class="text-xs text-slate-500 mt-1">SDM Eksisting: 0 Orang</div>
-        </div>
-        <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-amber-500 print-shadow-none">
-          <div class="text-xs font-semibold text-slate-500">UTILISASI BEBAN KERJA</div>
-          <div id="cardUtil" class="text-2xl font-bold text-slate-900 mt-1">0.0%</div>
-          <div class="text-xs text-slate-500 mt-1">Standar Optimal: 80% - 110%</div>
-        </div>
-        <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-emerald-600 print-shadow-none">
-          <div class="text-xs font-semibold text-slate-500">RATA-RATA SKOR KINERJA TIM</div>
-          <div id="cardSkor" class="text-2xl font-bold text-slate-900 mt-1">0.00 / 5.00</div>
-          <div class="text-xs text-emerald-600 mt-1">60% KPI + 25% Komp + 15% Absensi</div>
-        </div>
-      </div>
-
-      <!-- SUMMARY TABLE WLA & KINERJA -->
-      <div class="bg-white rounded-lg shadow-sm overflow-hidden print-shadow-none">
-        <div class="px-4 py-3 bg-slate-50 border-b font-bold text-sm text-slate-800">
-          Rekapitulasi Penilaian Kinerja Tim Operasional
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left">
-            <thead class="bg-[#2C5E8A] text-white">
-              <tr>
-                <th class="px-3 py-2.5">Periode</th>
-                <th class="px-3 py-2.5">NIK</th>
-                <th class="px-3 py-2.5">Nama Karyawan</th>
-                <th class="px-3 py-2.5">Jabatan</th>
-                <th class="px-3 py-2.5 text-center">KPI (60%)</th>
-                <th class="px-3 py-2.5 text-center">Komp. (25%)</th>
-                <th class="px-3 py-2.5 text-center">Absensi (15%)</th>
-                <th class="px-3 py-2.5 text-center">Nilai Akhir</th>
-                <th class="px-3 py-2.5 text-center">Predikat</th>
-                <th class="px-3 py-2.5">Catatan / Tindak Lanjut</th>
-              </tr>
-            </thead>
-            <tbody id="dashEvalBody" class="divide-y divide-slate-200"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 1: SASARAN MUTU -->
-    <section id="tab-mutu" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded-lg shadow-sm">
-        <h2 class="text-base font-bold text-slate-900 mb-3">Tambah / Perbarui Sasaran Mutu Departemen</h2>
-        <form onsubmit="addSasaranMutu(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-          <input id="smKode" required placeholder="Kode (cth: SM-DEL-01)" class="border p-2 rounded" />
-          <input id="smDept" required placeholder="Departemen" class="border p-2 rounded" />
-          <input id="smJudul" required placeholder="Sasaran Mutu" class="border p-2 rounded md:col-span-2" />
-          <input id="smIndikator" required placeholder="Indikator Pengukuran" class="border p-2 rounded md:col-span-2" />
-          <input id="smTarget" required placeholder="Target (cth: >= 85%)" class="border p-2 rounded" />
-          <input id="smRealisasi" required placeholder="Realisasi Aktual" class="border p-2 rounded" />
-          <input id="smPic" required placeholder="PIC Utama" class="border p-2 rounded" />
-          <select id="smStatus" class="border p-2 rounded">
-            <option value="Tercapai">Tercapai</option>
-            <option value="Perlu Perhatian">Perlu Perhatian</option>
-            <option value="Tidak Tercapai">Tidak Tercapai</option>
-          </select>
-          <button type="submit" class="bg-[#1B365D] hover:bg-slate-800 text-white font-semibold py-2 px-4 rounded md:col-span-2">
-            Simpan Sasaran Mutu
-          </button>
-        </form>
-      </div>
-
-      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
-        <table class="w-full text-xs text-left">
-          <thead class="bg-[#2C5E8A] text-white">
-            <tr>
-              <th class="px-3 py-2.5">Kode</th>
-              <th class="px-3 py-2.5">Departemen</th>
-              <th class="px-3 py-2.5">Sasaran Mutu</th>
-              <th class="px-3 py-2.5">Indikator</th>
-              <th class="px-3 py-2.5 text-center">Target</th>
-              <th class="px-3 py-2.5 text-center">Realisasi</th>
-              <th class="px-3 py-2.5">PIC</th>
-              <th class="px-3 py-2.5 text-center">Status</th>
-            </tr>
-          </thead>
-          <tbody id="mutuBody" class="divide-y divide-slate-200"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 2: JOBDESK -->
-    <section id="tab-jobdesk" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded-lg shadow-sm">
-        <h2 class="text-base font-bold text-slate-900 mb-3">Tambah Uraian Jabatan (Job Description)</h2>
-        <form onsubmit="addJobdesk(event)" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <input id="jdKode" required placeholder="Kode JD (cth: JD-FIN-005)" class="border p-2 rounded" />
-          <input id="jdJabatan" required placeholder="Nama Jabatan" class="border p-2 rounded" />
-          <input id="jdDept" required placeholder="Departemen & Atasan Langsung" class="border p-2 rounded" />
-          <textarea id="jdTujuan" required rows="2" placeholder="Tujuan Utama Jabatan" class="border p-2 rounded md:col-span-3"></textarea>
-          <textarea id="jdTugas" required rows="3" placeholder="Uraian Tugas Harian, Mingguan & Bulanan" class="border p-2 rounded md:col-span-2"></textarea>
-          <textarea id="jdWewenang" required rows="3" placeholder="Wewenang & Kualifikasi Jabatan" class="border p-2 rounded"></textarea>
-          <button type="submit" class="bg-[#1B365D] hover:bg-slate-800 text-white font-semibold py-2 px-4 rounded md:col-span-3">
-            Simpan Jobdesk
-          </button>
-        </form>
-      </div>
-      <div id="jobdeskContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-    </section>
-
-    <!-- TAB 3: KAMUS KPI -->
-    <section id="tab-kpi" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded-lg shadow-sm">
-        <h2 class="text-base font-bold text-slate-900 mb-3">Tambah Indikator Kinerja (KPI) Jabatan</h2>
-        <form onsubmit="addKpi(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-          <input id="kpiKode" required placeholder="Kode KPI (cth: KPI-DEL-01)" class="border p-2 rounded" />
-          <input id="kpiJabatan" required placeholder="Jabatan" class="border p-2 rounded" />
-          <input id="kpiNama" required placeholder="Nama KPI" class="border p-2 rounded md:col-span-2" />
-          <input id="kpiSatuan" required placeholder="Satuan (%, Hari, Jam)" class="border p-2 rounded" />
-          <input id="kpiTarget" type="number" step="0.01" required placeholder="Target Angka (cth: 95)" class="border p-2 rounded" />
-          <input id="kpiBobot" type="number" required placeholder="Bobot % (cth: 25)" class="border p-2 rounded" />
-          <select id="kpiPolaritas" class="border p-2 rounded">
-            <option value="Maximize">Maximize (Makin Tinggi Makin Baik)</option>
-            <option value="Minimize">Minimize (Makin Rendah Makin Baik)</option>
-          </select>
-          <button type="submit" class="bg-[#1B365D] hover:bg-slate-800 text-white font-semibold py-2 px-4 rounded md:col-span-4">
-            Tambah ke Kamus KPI
-          </button>
-        </form>
-      </div>
-
-      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
-        <table class="w-full text-xs text-left">
-          <thead class="bg-[#2C5E8A] text-white">
-            <tr>
-              <th class="px-3 py-2.5">Kode</th>
-              <th class="px-3 py-2.5">Jabatan</th>
-              <th class="px-3 py-2.5">Perspektif</th>
-              <th class="px-3 py-2.5">Indikator Kinerja (KPI)</th>
-              <th class="px-3 py-2.5 text-center">Target</th>
-              <th class="px-3 py-2.5 text-center">Bobot</th>
-              <th class="px-3 py-2.5 text-center">Polaritas</th>
-            </tr>
-          </thead>
-          <tbody id="kpiBody" class="divide-y divide-slate-200"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 4: WORKLOAD ANALYSIS (ABK) -->
-    <section id="tab-wla" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded-lg shadow-sm">
-        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-          <h2 class="text-base font-bold text-slate-900">Parameter Waktu Kerja Efektif & Tambah Aktivitas WLA</h2>
-          <div class="text-xs bg-sky-50 border border-sky-200 text-sky-900 px-3 py-1.5 rounded font-semibold">
-            Waktu Efektif Standar: <span id="lblMenitEfektif">8,976</span> Menit/Bulan (22 Hari × 8 Jam − 15% Allowance)
-          </div>
-        </div>
-        <form onsubmit="addWla(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-          <input id="wlaJabatan" required placeholder="Jabatan" class="border p-2 rounded" />
-          <select id="wlaFrek" class="border p-2 rounded">
-            <option value="Harian">Harian</option>
-            <option value="Mingguan">Mingguan</option>
-            <option value="Bulanan">Bulanan</option>
-          </select>
-          <input id="wlaAktivitas" required placeholder="Uraian Aktivitas Kerja" class="border p-2 rounded md:col-span-2" />
-          <input id="wlaSatuan" required placeholder="Satuan (Dokumen SO, DO, Truk)" class="border p-2 rounded" />
-          <input id="wlaVol" type="number" required placeholder="Volume Transaksi / Bulan" class="border p-2 rounded" />
-          <input id="wlaNorma" type="number" required placeholder="Norma Waktu (Menit)" class="border p-2 rounded" />
-          <input id="wlaEksisting" type="number" value="1" required placeholder="Jumlah SDM Eksisting" class="border p-2 rounded" />
-          <button type="submit" class="bg-[#1B365D] hover:bg-slate-800 text-white font-semibold py-2 px-4 rounded md:col-span-4">
-            Tambah Aktivitas Beban Kerja
-          </button>
-        </form>
-      </div>
-
-      <!-- REKAP FTE PER JABATAN -->
-      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
-        <div class="px-4 py-2.5 bg-slate-50 border-b font-bold text-xs text-slate-800">
-          ANALISIS KEBUTUHAN SDM (FTE) & TINGKAT UTILISASI PER JABATAN
-        </div>
-        <table class="w-full text-xs text-left">
-          <thead class="bg-[#1B365D] text-white">
-            <tr>
-              <th class="px-3 py-2.5">Jabatan</th>
-              <th class="px-3 py-2.5 text-right">Total Beban (Menit)</th>
-              <th class="px-3 py-2.5 text-right">Total Beban (Jam)</th>
-              <th class="px-3 py-2.5 text-right">Kebutuhan FTE</th>
-              <th class="px-3 py-2.5 text-center">SDM Eksisting</th>
-              <th class="px-3 py-2.5 text-center">Utilisasi (%)</th>
-              <th class="px-3 py-2.5 text-center">Status Beban Kerja</th>
-            </tr>
-          </thead>
-          <tbody id="wlaRekapBody" class="divide-y divide-slate-200"></tbody>
-        </table>
-      </div>
-
-      <!-- DETAIL AKTIVITAS WLA -->
-      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
-        <div class="px-4 py-2.5 bg-slate-50 border-b font-bold text-xs text-slate-800">
-          RINCIAN AKTIVITAS & VOLUME KERJA BULANAN
-        </div>
-        <table class="w-full text-xs text-left">
-          <thead class="bg-[#2C5E8A] text-white">
-            <tr>
-              <th class="px-3 py-2.5">Jabatan</th>
-              <th class="px-3 py-2.5 text-center">Frekuensi</th>
-              <th class="px-3 py-2.5">Uraian Aktivitas</th>
-              <th class="px-3 py-2.5 text-right">Volume/Bln</th>
-              <th class="px-3 py-2.5 text-right">Norma (Mnt)</th>
-              <th class="px-3 py-2.5 text-right">Beban (Jam)</th>
-              <th class="px-3 py-2.5 text-right">FTE</th>
-            </tr>
-          </thead>
-          <tbody id="wlaDetailBody" class="divide-y divide-slate-200"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 5: TARIK DATA SISTEM OPERASIONAL LUAR -->
-    <section id="tab-import" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-5 rounded-lg shadow-sm space-y-4">
-        <div>
-          <h2 class="text-base font-bold text-slate-900">Integrasi Data Operasional dari Sistem Transaksi (WMS / ERP / Sales)</h2>
-          <p class="text-xs text-slate-500 mt-1">
-            Unggah file CSV hasil ekspor dari sistem transaksi Anda atau masukkan angka ringkasan bulanan. Angka ini otomatis memperbarui volume pada <b>Workload Analysis</b> dan realisasi <b>Sasaran Mutu / KPI</b>.
-          </p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <!-- Opsi 1: Upload CSV -->
-          <div class="border border-dashed border-slate-300 rounded-lg p-4 bg-slate-50 space-y-3">
-            <h3 class="text-xs font-bold text-slate-800 uppercase">Metode 1: Unggah File CSV Ekspor Sistem</h3>
-            <p class="text-xs text-slate-600">Format header CSV: <code class="bg-white px-1 py-0.5 rounded border">Periode,Total_SO,Total_DO,Total_GRN,OTIF_Persen,IRA_Persen,BadStock_Persen,OrderSLA_Persen</code></p>
-            <input type="file" id="csvFileInput" accept=".csv" onchange="handleCsvUpload(event)"
-              class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#1B365D] file:text-white hover:file:bg-slate-800" />
-            <div id="csvStatus" class="text-xs text-emerald-700 font-semibold"></div>
-          </div>
-
-          <!-- Opsi 2: Input Manual Rekap Sistem -->
-          <form onsubmit="applyExternalSummary(event)" class="border rounded-lg p-4 space-y-3 text-xs">
-            <h3 class="text-xs font-bold text-slate-800 uppercase">Metode 2: Input Rekap Periode dari Sistem Transaksi</h3>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="font-semibold text-slate-600">Periode (YYYY-MM)</label>
-                <input id="extPeriode" value="2026-12" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-              <div>
-                <label class="font-semibold text-slate-600">Total Dokumen SO</label>
-                <input id="extSO" type="number" value="1450" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-              <div>
-                <label class="font-semibold text-slate-600">Total Faktur / DO</label>
-                <input id="extDO" type="number" value="1380" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-              <div>
-                <label class="font-semibold text-slate-600">Realisasi OTIF (%)</label>
-                <input id="extOtif" type="number" step="0.1" value="96.5" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-              <div>
-                <label class="font-semibold text-slate-600">Akurasi Stok IRA (%)</label>
-                <input id="extIra" type="number" step="0.1" value="99.7" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-              <div>
-                <label class="font-semibold text-slate-600">Bad Stock / Expired (%)</label>
-                <input id="extBad" type="number" step="0.01" value="0.22" required class="w-full border p-1.5 rounded mt-1" />
-              </div>
-            </div>
-            <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 rounded">
-              Sinkronkan ke WLA & Sasaran Mutu
-            </button>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 6: PENILAIAN KINERJA (60% KPI + 25% KOMPETENSI + 15% ABSENSI) -->
-    <section id="tab-evaluasi" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-5 rounded-lg shadow-sm space-y-4">
-        <div class="flex justify-between items-center border-b pb-2">
-          <h2 class="text-base font-bold text-slate-900">Formulir Penilaian Kinerja Karyawan (Bobot: 60% KPI + 25% Kompetensi + 15% Absensi)</h2>
-          <span class="text-xs font-semibold text-slate-500">Skala Penilaian 1,00 – 5,00</span>
-        </div>
-
-        <form onsubmit="submitEvaluasi(event)" class="space-y-4 text-xs">
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-              <label class="font-semibold text-slate-600">Periode Penilaian</label>
-              <input id="evPeriode" value="2026-12" required class="w-full border p-2 rounded mt-1" />
-            </div>
-            <div>
-              <label class="font-semibold text-slate-600">NIK Karyawan</label>
-              <input id="evNik" placeholder="DNJ-025" required class="w-full border p-2 rounded mt-1" />
-            </div>
-            <div>
-              <label class="font-semibold text-slate-600">Nama Lengkap</label>
-              <input id="evNama" placeholder="Nama Karyawan" required class="w-full border p-2 rounded mt-1" />
-            </div>
-            <div>
-              <label class="font-semibold text-slate-600">Jabatan</label>
-              <select id="evJabatan" class="w-full border p-2 rounded mt-1">
-                <option>Supervisor Gudang & Logistik</option>
-                <option>Admin Sales & Pemrosesan Order</option>
-                <option>Staff Admin Inventori & Pengadaan</option>
-                <option>Koordinator Pengiriman & Ekspedisi</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- 3 KOMPONEN PENILAIAN -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded border">
-            <!-- 1. KPI (60%) -->
-            <div class="bg-white p-3 rounded border space-y-2">
-              <div class="font-bold text-[#1B365D]">1. Komponen KPI (Bobot 60%)</div>
-              <label class="block text-slate-600">Skor Rata-Rata KPI (1.00 - 5.00)</label>
-              <input id="evSkorKpi" type="number" step="0.01" min="1" max="5" value="4.20" oninput="hitungPreviewSkor()" required class="w-full border p-2 rounded bg-amber-50 font-bold" />
-              <p class="text-[11px] text-slate-500">Diambil dari realisasi OTIF, IRA, SLA Order/Picking & Efisiensi.</p>
-            </div>
-
-            <!-- 2. Kompetensi (25%) -->
-            <div class="bg-white p-3 rounded border space-y-2">
-              <div class="font-bold text-[#1B365D]">2. Kompetensi Perilaku (Bobot 25%)</div>
-              <label class="block text-slate-600">Skor Rata-Rata Kompetensi (1.00 - 5.00)</label>
-              <input id="evSkorKomp" type="number" step="0.01" min="1" max="5" value="4.10" oninput="hitungPreviewSkor()" required class="w-full border p-2 rounded bg-amber-50 font-bold" />
-              <p class="text-[11px] text-slate-500">Integritas, ketelitian, kerja sama tim, kepatuhan SOP & inisiatif.</p>
-            </div>
-
-            <!-- 3. Absensi (15%) -->
-            <div class="bg-white p-3 rounded border space-y-2">
-              <div class="font-bold text-[#1B365D]">3. Kedisiplinan & Absensi (Bobot 15%)</div>
-              <div class="grid grid-cols-2 gap-2">
-                <div>
-                  <label class="text-[11px] text-slate-600">Kehadiran (%)</label>
-                  <input id="absHadir" type="number" step="0.1" value="98.5" oninput="hitungPreviewSkor()" class="w-full border p-1.5 rounded bg-amber-50" />
-                </div>
-                <div>
-                  <label class="text-[11px] text-slate-600">Terlambat (Kali)</label>
-                  <input id="absTelat" type="number" value="1" oninput="hitungPreviewSkor()" class="w-full border p-1.5 rounded bg-amber-50" />
-                </div>
-                <div>
-                  <label class="text-[11px] text-slate-600">Alpha (Hari)</label>
-                  <input id="absAlpha" type="number" value="0" oninput="hitungPreviewSkor()" class="w-full border p-1.5 rounded bg-amber-50" />
-                </div>
-                <div>
-                  <label class="text-[11px] text-slate-600">Status SP (0-3)</label>
-                  <input id="absSp" type="number" min="0" max="3" value="0" oninput="hitungPreviewSkor()" class="w-full border p-1.5 rounded bg-amber-50" />
-                </div>
-              </div>
-              <div class="text-[11px] font-bold text-emerald-700">Skor Absensi Otomatis: <span id="previewAbsensi">4.58</span> / 5.00</div>
-            </div>
-          </div>
-
-          <!-- HASIL PREVIEW -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-50 border border-sky-200 p-3 rounded">
-            <div class="flex items-center gap-4">
-              <div>
-                <span class="text-slate-600">Nilai Akhir Otomatis:</span>
-                <span id="previewTotal" class="text-lg font-bold text-[#1B365D] ml-1">4.23</span>
-              </div>
-              <div>
-                <span class="text-slate-600">Predikat:</span>
-                <span id="previewPredikat" class="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold ml-1">B (Baik)</span>
-              </div>
-            </div>
-            <input id="evCatatan" placeholder="Catatan evaluasi / rekomendasi tindak lanjut..." class="border p-2 rounded flex-1 bg-white" />
-            <button type="submit" class="bg-[#1B365D] hover:bg-slate-800 text-white font-semibold px-5 py-2.5 rounded">
-              Simpan Penilaian Kinerja
-            </button>
-          </div>
-        </form>
-      </div>
-    </section>
-
-  </main>
-
-  <script>
-    // STATE DATA DEFAULT (MODE LOKAL / DEMO SEBELUM TERHUBUNG KE GOOGLE SHEETS)
-    let state = {
-      Konfigurasi: [{ Hari_Kerja: 22, Jam_Kerja: 8, Allowance_Persen: 15, Menit_Efektif_Bln: 8976 }],
-      Sasaran_Mutu: [
-        { Kode_SM: "SM-LOG-01", Departemen: "Gudang & Logistik", Sasaran_Mutu: "Ketepatan pengiriman lengkap & tepat waktu (OTIF)", Indikator: "% DO terkirim OTIF", Target: ">= 95,0%", Realisasi: "96,2%", PIC: "Supervisor Gudang", Status: "Tercapai" },
-        { Kode_SM: "SM-LOG-02", Departemen: "Gudang & Logistik", Sasaran_Mutu: "Akurasi fisik persediaan gudang (IRA)", Indikator: "% SKU akurat saat SO", Target: ">= 99,5%", Realisasi: "99,6%", PIC: "Supervisor Gudang", Status: "Tercapai" },
-        { Kode_SM: "SM-LOG-03", Departemen: "Gudang & Logistik", Sasaran_Mutu: "Minimasi barang rusak & expired (Bad Stock)", Indikator: "% nilai bad stock vs stok", Target: "<= 0,30%", Realisasi: "0,25%", PIC: "Supervisor Gudang", Status: "Tercapai" },
-        { Kode_SM: "SM-SLS-01", Departemen: "Sales & Admin Order", Sasaran_Mutu: "Kecepatan pemrosesan Sales Order (Order SLA)", Indikator: "% SO terbit Picking <= 2 jam", Target: ">= 96,0%", Realisasi: "95,0%", PIC: "Admin Sales", Status: "Perlu Perhatian" }
-      ],
-      Master_Jobdesk: [
-        { Kode_JD: "JD-LOG-001", Jabatan: "Supervisor Gudang & Logistik", Departemen: "Gudang & Logistik — Atasan: Operations Manager", Tujuan: "Memastikan proses inbound FEFO, akurasi stok, dan outbound berjalan tepat waktu sesuai target OTIF & IRA.", Tugas_Utama: "1. Supervisi bongkar muat & QC inbound.\n2. Verifikasi picking & otorisasi DO.\n3. Cycle count harian 20 SKU & audit 5R/K3.\n4. Pimpin Stock Opname bulanan.", Wewenang: "Menolak barang tidak sesuai PO/ED; mengatur shift & lembur tim gudang.", Kualifikasi: "Min. D3/S1 Logistik, pengalaman 3 tahun di distribusi FMCG." },
-        { Kode_JD: "JD-SLS-002", Jabatan: "Admin Sales & Pemrosesan Order", Departemen: "Penjualan & Layanan — Atasan: Sales Manager", Tujuan: "Memastikan seluruh Sales Order divalidasi dan diterbitkan Picking List serta Faktur secara cepat dan akurat.", Tugas_Utama: "1. Validasi stok & limit kredit sebelum input SO.\n2. Cetak Picking List sesuai jadwal cutoff.\n3. Cetak Faktur Penjualan & Surat Jalan.", Wewenang: "Menahan (hold) SO outlet yang melewati limit kredit / overdue > 7 hari.", Kualifikasi: "Min. D3/S1 Administrasi/Akuntansi, teliti, mahir Excel & ERP." }
-      ],
-      Kamus_KPI: [
-        { Kode_KPI: "KPI-LOG-01", Jabatan: "Supervisor Gudang & Logistik", Perspektif: "Pelanggan", Nama_KPI: "On-Time In-Full (OTIF) Delivery", Satuan: "%", Target: 95.0, Bobot: 30, Polaritas: "Maximize" },
-        { Kode_KPI: "KPI-LOG-02", Jabatan: "Supervisor Gudang & Logistik", Perspektif: "Proses Internal", Nama_KPI: "Inventory Record Accuracy (IRA)", Satuan: "%", Target: 99.5, Bobot: 25, Polaritas: "Maximize" },
-        { Kode_KPI: "KPI-LOG-03", Jabatan: "Supervisor Gudang & Logistik", Perspektif: "Finansial", Nama_KPI: "Rasio Kerusakan & Expired (Bad Stock)", Satuan: "%", Target: 0.30, Bobot: 20, Polaritas: "Minimize" },
-        { Kode_KPI: "KPI-LOG-04", Jabatan: "Supervisor Gudang & Logistik", Perspektif: "Proses Internal", Nama_KPI: "Kecepatan Penyiapan Order (Picking SLA)", Satuan: "%", Target: 95.0, Bobot: 15, Polaritas: "Maximize" },
-        { Kode_KPI: "KPI-LOG-05", Jabatan: "Supervisor Gudang & Logistik", Perspektif: "K3 & 5R", Nama_KPI: "Kepatuhan 5R, FEFO & Zero Accident", Satuan: "%", Target: 95.0, Bobot: 10, Polaritas: "Maximize" }
-      ],
-      Workload_Analysis: [
-        { Jabatan: "Supervisor Gudang & Logistik", Frekuensi: "Harian", Aktivitas: "Supervisi inbound & verifikasi QC/PO", Satuan: "Truk", Volume_Bln: 44, Norma_Menit: 30, SDM_Eksisting: 1 },
-        { Jabatan: "Supervisor Gudang & Logistik", Frekuensi: "Harian", Aktivitas: "Verifikasi outbound & otorisasi Surat Jalan", Satuan: "Batch DO", Volume_Bln: 66, Norma_Menit: 20, SDM_Eksisting: 1 },
-        { Jabatan: "Supervisor Gudang & Logistik", Frekuensi: "Harian", Aktivitas: "Cycle count harian & koordinasi lintas divisi", Satuan: "Hari", Volume_Bln: 22, Norma_Menit: 105, SDM_Eksisting: 1 },
-        { Jabatan: "Admin Sales & Pemrosesan Order", Frekuensi: "Harian", Aktivitas: "Validasi kredit & input Sales Order (SO)", Satuan: "Dokumen SO", Volume_Bln: 1320, Norma_Menit: 6, SDM_Eksisting: 2 },
-        { Jabatan: "Admin Sales & Pemrosesan Order", Frekuensi: "Harian", Aktivitas: "Cetak Faktur Penjualan & Surat Jalan (DO)", Satuan: "Set Faktur", Volume_Bln: 1250, Norma_Menit: 4, SDM_Eksisting: 2 },
-        { Jabatan: "Staff Admin Inventori & Pengadaan", Frekuensi: "Harian", Aktivitas: "Input GRN, mutasi harian & analisis ROP mingguan", Satuan: "Dokumen GRN", Volume_Bln: 44, Norma_Menit: 45, SDM_Eksisting: 1 }
-      ],
-      Penilaian_Kinerja: [
-        { Periode: "2026-12", NIK: "DNJ-014", Nama: "Budi Santoso, S.T.", Jabatan: "Supervisor Gudang & Logistik", Skor_KPI: 4.15, Skor_Komp: 4.18, Skor_Absensi: 4.75, Nilai_Akhir: 4.25, Predikat: "B (Baik)", Catatan: "Pertahankan OTIF & akurasi stok" },
-        { Periode: "2026-12", NIK: "DNJ-019", Nama: "Siti Aminah, S.E.", Jabatan: "Admin Sales & Pemrosesan Order", Skor_KPI: 4.10, Skor_Komp: 4.30, Skor_Absensi: 4.80, Nilai_Akhir: 4.26, Predikat: "B (Baik)", Catatan: "Kecepatan input SO sangat baik" },
-        { Periode: "2026-12", NIK: "DNJ-022", Nama: "Dedi Kurniawan", Jabatan: "Koordinator Pengiriman & Ekspedisi", Skor_KPI: 3.65, Skor_Komp: 3.85, Skor_Absensi: 3.70, Nilai_Akhir: 3.71, Predikat: "C (Cukup)", Catatan: "Perlu perbaikan disiplin hadir pagi" }
-      ]
-    };
-
-    let API_URL = localStorage.getItem("DIST_ORG_API_URL") || "";
-
-    window.onload = () => {
-      if (API_URL) {
-        document.getElementById("apiUrlInput").value = API_URL;
-        fetchFromSheet();
-      } else {
-        renderAll();
-      }
-      hitungPreviewSkor();
-    };
-
-    function saveApiUrl() {
-      const url = document.getElementById("apiUrlInput").value.trim();
-      API_URL = url;
-      localStorage.setItem("DIST_ORG_API_URL", url);
-      if (url) {
-        fetchFromSheet();
-      } else {
-        setBadge(false);
-        renderAll();
-      }
-    }
-
-    function setBadge(online) {
-      const b = document.getElementById("connBadge");
-      if (online) {
-        b.textContent = "Terhubung Google Sheets";
-        b.className = "text-xs px-2.5 py-1.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40";
-      } else {
-        b.textContent = "Mode Lokal / Demo";
-        b.className = "text-xs px-2.5 py-1.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40";
-      }
-    }
-
-    async function fetchFromSheet() {
-      try {
-        const res = await fetch(API_URL);
-        const json = await res.json();
-        if (json.status === "success") {
-          state = json.data;
-          setBadge(true);
-          renderAll();
-        }
-      } catch (e) {
-        alert("Gagal terhubung ke Google Sheets. Pastikan URL Web App benar dan akses diset ke 'Anyone'.");
-        setBadge(false);
-        renderAll();
-      }
-    }
-
-    async function pushRowToSheet(sheetName, rowObj) {
-      if (!API_URL) return;
-      try {
-        await fetch(API_URL, {
-          method: "POST",
-          body: JSON.stringify({ action: "addRow", sheet: sheetName, row: rowObj })
-        });
-      } catch (e) {
-        console.error("Sync error:", e);
-      }
-    }
-
-    function switchTab(tabId) {
-      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
-      document.getElementById("tab-" + tabId).classList.remove("hidden");
-      document.querySelectorAll(".tab-btn").forEach(b => {
-        b.className = "tab-btn px-3.5 py-2 rounded text-slate-300 hover:bg-slate-800";
+    if (action === "getAll") {
+      const data = {};
+      Object.keys(TABLES_SCHEMA).forEach(tbl => {
+        data[tbl] = readTable(ss, tbl);
       });
-      document.getElementById("btn-" + tabId).className = "tab-btn px-3.5 py-2 rounded bg-sky-600 text-white";
+      return buildJson({ status: "success", data });
     }
 
-    function renderAll() {
-      renderMutu();
-      renderJobdesk();
-      renderKpi();
-      renderWla();
-      renderEvaluasi();
+    const sheetName = payload.sheet;
+    const headers = TABLES_SCHEMA[sheetName];
+    if (!sheetName || !headers) {
+      throw new Error("Nama tabel tidak terdaftar: " + sheetName);
+    }
+    const sheet = ss.getSheetByName(sheetName);
+
+    if (action === "addRow") {
+      const rowValues = headers.map(h => payload.row[h] !== undefined ? payload.row[h] : "");
+      sheet.appendRow(rowValues);
+      return buildJson({ status: "success", message: "Data ditambahkan ke " + sheetName });
     }
 
-    function renderMutu() {
-      const tbody = document.getElementById("mutuBody");
-      let tercapai = 0;
-      tbody.innerHTML = state.Sasaran_Mutu.map(r => {
-        if (r.Status === "Tercapai") tercapai++;
-        const badge = r.Status === "Tercapai"
-          ? "bg-emerald-100 text-emerald-800"
-          : (r.Status === "Perlu Perhatian" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800");
-        return `<tr>
-          <td class="px-3 py-2 font-bold">${r.Kode_SM}</td>
-          <td class="px-3 py-2 font-semibold">${r.Departemen}</td>
-          <td class="px-3 py-2">${r.Sasaran_Mutu}</td>
-          <td class="px-3 py-2 text-slate-600">${r.Indikator}</td>
-          <td class="px-3 py-2 text-center font-bold">${r.Target}</td>
-          <td class="px-3 py-2 text-center font-bold text-sky-700">${r.Realisasi}</td>
-          <td class="px-3 py-2">${r.PIC}</td>
-          <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded font-semibold ${badge}">${r.Status}</span></td>
-        </tr>`;
-      }).join("");
-      document.getElementById("cardMutu").textContent = `${tercapai} / ${state.Sasaran_Mutu.length}`;
-    }
-
-    function renderJobdesk() {
-      const box = document.getElementById("jobdeskContainer");
-      box.innerHTML = state.Master_Jobdesk.map(j => `
-        <div class="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
-          <div class="bg-[#1B365D] text-white px-4 py-2.5">
-            <div class="text-xs text-sky-200 font-semibold">${j.Kode_JD} • ${j.Departemen}</div>
-            <div class="text-sm font-bold">${j.Jabatan}</div>
-          </div>
-          <div class="p-4 text-xs space-y-2.5">
-            <div><span class="font-bold text-slate-700">Tujuan Jabatan:</span> ${j.Tujuan}</div>
-            <div><span class="font-bold text-slate-700">Tugas Utama:</span><pre class="whitespace-pre-wrap font-sans text-slate-600 mt-1">${j.Tugas_Utama}</pre></div>
-            <div class="pt-2 border-t text-slate-600"><span class="font-bold text-slate-700">Wewenang:</span> ${j.Wewenang}</div>
-            <div class="text-slate-600"><span class="font-bold text-slate-700">Kualifikasi:</span> ${j.Kualifikasi}</div>
-          </div>
-        </div>
-      `).join("");
-    }
-
-    function renderKpi() {
-      const tbody = document.getElementById("kpiBody");
-      tbody.innerHTML = state.Kamus_KPI.map(k => `
-        <tr>
-          <td class="px-3 py-2 font-bold">${k.Kode_KPI}</td>
-          <td class="px-3 py-2 font-semibold">${k.Jabatan}</td>
-          <td class="px-3 py-2">${k.Perspektif || "Operasional"}</td>
-          <td class="px-3 py-2">${k.Nama_KPI}</td>
-          <td class="px-3 py-2 text-center font-bold">${k.Target} ${k.Satuan}</td>
-          <td class="px-3 py-2 text-center font-bold text-sky-700">${k.Bobot}%</td>
-          <td class="px-3 py-2 text-center">${k.Polaritas}</td>
-        </tr>
-      `).join("");
-    }
-
-    function renderWla() {
-      const menitEfektif = Number(state.Konfigurasi?.[0]?.Menit_Efektif_Bln || 8976);
-      document.getElementById("lblMenitEfektif").textContent = menitEfektif.toLocaleString("id-ID");
-
-      const detailBody = document.getElementById("wlaDetailBody");
-      const grouped = {};
-
-      detailBody.innerHTML = state.Workload_Analysis.map(w => {
-        const bebanMenit = Number(w.Volume_Bln) * Number(w.Norma_Menit);
-        const bebanJam = bebanMenit / 60;
-        const fte = bebanMenit / menitEfektif;
-
-        if (!grouped[w.Jabatan]) {
-          grouped[w.Jabatan] = { menit: 0, eksisting: Number(w.SDM_Eksisting || 1) };
+    if (action === "updateRow") {
+      const pkIdx = headers.indexOf(payload.pkField);
+      if (pkIdx === -1) throw new Error("Primary key tidak ditemukan");
+      const allData = sheet.getDataRange().getValues();
+      for (let r = 1; r < allData.length; r++) {
+        if (String(allData[r][pkIdx]) === String(payload.pkValue)) {
+          const updated = headers.map(h => payload.row[h] !== undefined ? payload.row[h] : allData[r][headers.indexOf(h)]);
+          sheet.getRange(r + 1, 1, 1, headers.length).setValues([updated]);
+          break;
         }
-        grouped[w.Jabatan].menit += bebanMenit;
-
-        return `<tr>
-          <td class="px-3 py-2 font-semibold">${w.Jabatan}</td>
-          <td class="px-3 py-2 text-center">${w.Frekuensi}</td>
-          <td class="px-3 py-2">${w.Aktivitas}</td>
-          <td class="px-3 py-2 text-right">${Number(w.Volume_Bln).toLocaleString("id-ID")} ${w.Satuan}</td>
-          <td class="px-3 py-2 text-right">${w.Norma_Menit}</td>
-          <td class="px-3 py-2 text-right">${bebanJam.toFixed(1)}</td>
-          <td class="px-3 py-2 text-right font-bold">${fte.toFixed(2)}</td>
-        </tr>`;
-      }).join("");
-
-      const rekapBody = document.getElementById("wlaRekapBody");
-      let totalFteAll = 0;
-      let totalEksAll = 0;
-
-      rekapBody.innerHTML = Object.keys(grouped).map(jab => {
-        const m = grouped[jab].menit;
-        const jam = m / 60;
-        const fte = m / menitEfektif;
-        const eks = grouped[jab].eksisting;
-        const util = (fte / eks) * 100;
-
-        totalFteAll += fte;
-        totalEksAll += eks;
-
-        let statusHtml = `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">OPTIMAL</span>`;
-        if (util > 110) statusHtml = `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">OVERLOAD (Tambah SDM)</span>`;
-        else if (util < 80) statusHtml = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">UNDERLOAD (Redistribusi)</span>`;
-
-        return `<tr>
-          <td class="px-3 py-2 font-bold">${jab}</td>
-          <td class="px-3 py-2 text-right">${m.toLocaleString("id-ID")}</td>
-          <td class="px-3 py-2 text-right">${jam.toFixed(1)}</td>
-          <td class="px-3 py-2 text-right font-bold text-[#1B365D]">${fte.toFixed(2)}</td>
-          <td class="px-3 py-2 text-center font-bold">${eks}</td>
-          <td class="px-3 py-2 text-center font-bold">${util.toFixed(1)}%</td>
-          <td class="px-3 py-2 text-center">${statusHtml}</td>
-        </tr>`;
-      }).join("");
-
-      document.getElementById("cardFte").textContent = `${totalFteAll.toFixed(2)} FTE`;
-      document.getElementById("cardEksisting").textContent = `SDM Eksisting: ${totalEksAll} Orang`;
-      const avgUtil = totalEksAll > 0 ? (totalFteAll / totalEksAll) * 100 : 0;
-      document.getElementById("cardUtil").textContent = `${avgUtil.toFixed(1)}%`;
+      }
+      return buildJson({ status: "success", message: "Data diperbarui di " + sheetName });
     }
 
-    function renderEvaluasi() {
-      const tbody = document.getElementById("dashEvalBody");
-      let sumScore = 0;
-      tbody.innerHTML = state.Penilaian_Kinerja.map(e => {
-        sumScore += Number(e.Nilai_Akhir);
-        const badge = Number(e.Nilai_Akhir) >= 3.76 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800";
-        return `<tr>
-          <td class="px-3 py-2">${e.Periode}</td>
-          <td class="px-3 py-2 font-semibold">${e.NIK}</td>
-          <td class="px-3 py-2 font-bold">${e.Nama}</td>
-          <td class="px-3 py-2">${e.Jabatan}</td>
-          <td class="px-3 py-2 text-center">${Number(e.Skor_KPI).toFixed(2)}</td>
-          <td class="px-3 py-2 text-center">${Number(e.Skor_Komp).toFixed(2)}</td>
-          <td class="px-3 py-2 text-center">${Number(e.Skor_Absensi).toFixed(2)}</td>
-          <td class="px-3 py-2 text-center font-bold text-[#1B365D]">${Number(e.Nilai_Akhir).toFixed(2)}</td>
-          <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded font-bold ${badge}">${e.Predikat}</span></td>
-          <td class="px-3 py-2 text-slate-600">${e.Catatan || "-"}</td>
-        </tr>`;
-      }).join("");
-
-      const avg = state.Penilaian_Kinerja.length > 0 ? sumScore / state.Penilaian_Kinerja.length : 0;
-      document.getElementById("cardSkor").textContent = `${avg.toFixed(2)} / 5.00`;
-    }
-
-    // FORM HANDLERS
-    function addSasaranMutu(e) {
-      e.preventDefault();
-      const row = {
-        Kode_SM: document.getElementById("smKode").value,
-        Departemen: document.getElementById("smDept").value,
-        Sasaran_Mutu: document.getElementById("smJudul").value,
-        Indikator: document.getElementById("smIndikator").value,
-        Target: document.getElementById("smTarget").value,
-        Realisasi: document.getElementById("smRealisasi").value,
-        PIC: document.getElementById("smPic").value,
-        Status: document.getElementById("smStatus").value
-      };
-      state.Sasaran_Mutu.push(row);
-      pushRowToSheet("Sasaran_Mutu", row);
-      renderMutu();
-      e.target.reset();
-    }
-
-    function addJobdesk(e) {
-      e.preventDefault();
-      const row = {
-        Kode_JD: document.getElementById("jdKode").value,
-        Jabatan: document.getElementById("jdJabatan").value,
-        Departemen: document.getElementById("jdDept").value,
-        Atasan: "-",
-        Tujuan: document.getElementById("jdTujuan").value,
-        Tugas_Utama: document.getElementById("jdTugas").value,
-        Wewenang: document.getElementById("jdWewenang").value,
-        Kualifikasi: "Sesuai standar jabatan"
-      };
-      state.Master_Jobdesk.push(row);
-      pushRowToSheet("Master_Jobdesk", row);
-      renderJobdesk();
-      e.target.reset();
-    }
-
-    function addKpi(e) {
-      e.preventDefault();
-      const row = {
-        Kode_KPI: document.getElementById("kpiKode").value,
-        Jabatan: document.getElementById("kpiJabatan").value,
-        Perspektif: "Operasional",
-        Nama_KPI: document.getElementById("kpiNama").value,
-        Satuan: document.getElementById("kpiSatuan").value,
-        Target: Number(document.getElementById("kpiTarget").value),
-        Bobot: Number(document.getElementById("kpiBobot").value),
-        Polaritas: document.getElementById("kpiPolaritas").value
-      };
-      state.Kamus_KPI.push(row);
-      pushRowToSheet("Kamus_KPI", row);
-      renderKpi();
-      e.target.reset();
-    }
-
-    function addWla(e) {
-      e.preventDefault();
-      const row = {
-        Kode_Akt: "WLA-" + (state.Workload_Analysis.length + 1),
-        Jabatan: document.getElementById("wlaJabatan").value,
-        Frekuensi: document.getElementById("wlaFrek").value,
-        Aktivitas: document.getElementById("wlaAktivitas").value,
-        Satuan: document.getElementById("wlaSatuan").value,
-        Volume_Bln: Number(document.getElementById("wlaVol").value),
-        Norma_Menit: Number(document.getElementById("wlaNorma").value),
-        SDM_Eksisting: Number(document.getElementById("wlaEksisting").value)
-      };
-      state.Workload_Analysis.push(row);
-      pushRowToSheet("Workload_Analysis", row);
-      renderWla();
-      e.target.reset();
-    }
-
-    // TARIK DATA DARI SISTEM TRANSAKSI LUAR
-    function applyExternalSummary(e) {
-      e.preventDefault();
-      const so = Number(document.getElementById("extSO").value);
-      const doCnt = Number(document.getElementById("extDO").value);
-      const otif = document.getElementById("extOtif").value;
-      const ira = document.getElementById("extIra").value;
-      const bad = document.getElementById("extBad").value;
-
-      // Update otomatis Volume SO & Faktur pada Workload Analysis
-      state.Workload_Analysis.forEach(w => {
-        if (w.Satuan.includes("SO")) w.Volume_Bln = so;
-        if (w.Satuan.includes("Faktur")) w.Volume_Bln = doCnt;
-      });
-
-      // Update otomatis Realisasi pada Sasaran Mutu
-      state.Sasaran_Mutu.forEach(m => {
-        if (m.Kode_SM === "SM-LOG-01") {
-          m.Realisasi = otif + "%";
-          m.Status = Number(otif) >= 95 ? "Tercapai" : "Perlu Perhatian";
+    if (action === "deleteRow") {
+      const pkIdx = headers.indexOf(payload.pkField);
+      if (pkIdx === -1) throw new Error("Primary key tidak ditemukan");
+      const allData = sheet.getDataRange().getValues();
+      for (let r = allData.length - 1; r >= 1; r--) {
+        if (String(allData[r][pkIdx]) === String(payload.pkValue)) {
+          sheet.deleteRow(r + 1);
+          break;
         }
-        if (m.Kode_SM === "SM-LOG-02") {
-          m.Realisasi = ira + "%";
-          m.Status = Number(ira) >= 99.5 ? "Tercapai" : "Perlu Perhatian";
-        }
-        if (m.Kode_SM === "SM-LOG-03") {
-          m.Realisasi = bad + "%";
-          m.Status = Number(bad) <= 0.30 ? "Tercapai" : "Perlu Perhatian";
-        }
-      });
-
-      renderAll();
-      alert("Data rekap dari sistem transaksi luar berhasil disinkronkan ke Workload Analysis & Sasaran Mutu!");
-      switchTab("dashboard");
+      }
+      return buildJson({ status: "success", message: "Data dihapus dari " + sheetName });
     }
 
-    function handleCsvUpload(event) {
-      const file = event.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        const lines = e.target.result.trim().split("\n");
-        if (lines.length >= 2) {
-          const cols = lines[1].split(",");
-          document.getElementById("extPeriode").value = cols[0] || "2026-12";
-          document.getElementById("extSO").value = cols[1] || 1320;
-          document.getElementById("extDO").value = cols[2] || 1250;
-          document.getElementById("extOtif").value = cols[4] || 95.0;
-          document.getElementById("extIra").value = cols[5] || 99.5;
-          document.getElementById("extBad").value = cols[6] || 0.25;
-          document.getElementById("csvStatus").textContent = "File CSV terbaca! Klik tombol 'Sinkronkan ke WLA & Sasaran Mutu' di sebelah kanan.";
-        }
-      };
-      reader.readAsText(file);
-    }
+    return buildJson({ status: "error", message: "Aksi tidak dikenali" });
+  } catch (err) {
+    return buildJson({ status: "error", message: err.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
 
-    // HITUNG PREVIEW PENILAIAN KINERJA (60% KPI + 25% KOMP + 15% ABSENSI)
-    function hitungPreviewSkor() {
-      const kpi = Number(document.getElementById("evSkorKpi").value || 0);
-      const komp = Number(document.getElementById("evSkorKomp").value || 0);
-      const hadir = Number(document.getElementById("absHadir").value || 0);
-      const telat = Number(document.getElementById("absTelat").value || 0);
-      const alpha = Number(document.getElementById("absAlpha").value || 0);
-      const sp = Number(document.getElementById("absSp").value || 0);
+function readTable(ss, sheetName) {
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const raw = sheet.getDataRange().getValues();
+  const headers = raw[0];
+  return raw.slice(1).map(row => {
+    const obj = {};
+    headers.forEach((h, i) => {
+      let val = row[i];
+      if (val instanceof Date) {
+        val = Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
+      }
+      obj[h] = val;
+    });
+    return obj;
+  });
+}
 
-      const sHadir = hadir >= 100 ? 5 : (hadir >= 98 ? 4.5 : (hadir >= 95 ? 3.5 : (hadir >= 90 ? 2.5 : 1)));
-      const sTelat = telat === 0 ? 5 : (telat <= 2 ? 4 : (telat <= 4 ? 3 : (telat <= 6 ? 2 : 1)));
-      const sAlpha = alpha === 0 ? 5 : (alpha === 1 ? 2 : 1);
-      const sSp = sp === 0 ? 5 : (sp === 1 ? 2.5 : (sp === 2 ? 1.5 : 1));
-
-      const skorAbsensi = (sHadir * 0.35) + (sTelat * 0.25) + (sAlpha * 0.25) + (sSp * 0.15);
-      const total = (kpi * 0.60) + (komp * 0.25) + (skorAbsensi * 0.15);
-
-      let predikat = "D (Kurang)";
-      if (total >= 4.51) predikat = "A (Sangat Baik)";
-      else if (total >= 3.76) predikat = "B (Baik)";
-      else if (total >= 3.00) predikat = "C (Cukup)";
-
-      document.getElementById("previewAbsensi").textContent = skorAbsensi.toFixed(2);
-      document.getElementById("previewTotal").textContent = total.toFixed(2);
-      document.getElementById("previewPredikat").textContent = predikat;
-      return { skorAbsensi: Number(skorAbsensi.toFixed(2)), total: Number(total.toFixed(2)), predikat };
-    }
-
-    function submitEvaluasi(e) {
-      e.preventDefault();
-      const calc = hitungPreviewSkor();
-      const row = {
-        ID_Eval: "EV-" + Date.now(),
-        Periode: document.getElementById("evPeriode").value,
-        NIK: document.getElementById("evNik").value,
-        Nama: document.getElementById("evNama").value,
-        Jabatan: document.getElementById("evJabatan").value,
-        Skor_KPI: Number(document.getElementById("evSkorKpi").value),
-        Skor_Komp: Number(document.getElementById("evSkorKomp").value),
-        Skor_Absensi: calc.skorAbsensi,
-        Nilai_Akhir: calc.total,
-        Predikat: calc.predikat,
-        Catatan: document.getElementById("evCatatan").value
-      };
-      state.Penilaian_Kinerja.push(row);
-      pushRowToSheet("Penilaian_Kinerja", row);
-      renderEvaluasi();
-      switchTab("dashboard");
-    }
-  </script>
-</body>
-</html>
+function buildJson(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
