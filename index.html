@@ -1,115 +1,1481 @@
-const TABLES_SCHEMA = {
-  tb_jabatan: ["Kode_Jabatan", "Nama_Jabatan", "Departemen", "Level_Jabatan", "Atasan_Jabatan", "Kuota_Formasi", "Tujuan_Jabatan", "Status_Aktif"],
-  tb_karyawan: ["NIK", "Nama_Lengkap", "Kode_Jabatan", "Atasan_NIK", "Jenis_Kelamin", "Tanggal_Masuk", "Status_Kerja", "No_WhatsApp", "Email", "Status_Aktif"],
-  tb_jobdesk: ["ID_Jobdesk", "Kode_Jabatan", "Jenis_Aspek", "Frekuensi", "Uraian_Jobdesk", "Output_Dokumen", "Status_Aktif"],
-  tb_wla: ["ID_WLA", "Kode_Jabatan", "ID_Jobdesk", "Frekuensi", "Uraian_Aktivitas", "Satuan_Output", "Volume_Bulanan", "Norma_Waktu_Menit", "Total_Menit_Bln", "Kebutuhan_FTE"],
-  tb_user: ["ID_User", "NIK", "Username", "Password", "Role_Akses", "Akses_Modul", "Status_Akun", "Last_Login"],
-  tb_sasaran_mutu: ["Kode_SM", "Departemen", "PIC_Jabatan", "Sasaran_Mutu", "Indikator", "Satuan", "Target_Mutu", "Batas_Toleransi", "Polaritas", "Periode_Review", "Status_Aktif"],
-  tb_kpi: ["Kode_KPI", "Kode_Jabatan", "Kode_SM", "Perspektif_BSC", "Nama_KPI", "Formula", "Satuan", "Target", "Bobot_Persen", "Polaritas", "Sumber_Data", "Status_Aktif"],
-  tb_realisasi_kpi: ["ID_Realisasi_KPI", "Periode", "NIK", "Kode_KPI", "Target", "Realisasi", "Pencapaian_Persen", "Skor_KPI", "Bobot", "Nilai_Terbobot"],
-  tb_absensi_rekap: ["ID_Absensi", "Periode", "NIK", "Hari_Kerja_Efektif", "Jumlah_Hadir", "Persen_Hadir", "Kali_Terlambat", "Hari_Alpha", "Tingkat_SP", "Skor_Absensi"],
-  tb_penilaian_kinerja: ["ID_Evaluasi", "Periode", "NIK", "Penilai_NIK", "Skor_KPI_60", "Skor_Kompetensi_25", "Skor_Absensi_15", "Nilai_Akhir", "Predikat", "Status_Approval", "Catatan_Rekomendasi"]
-};
+<!DOCTYPE html>
+<html lang="id" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HRIS ISO 9001 - Enterprise Management System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased" x-data="hrisApp()" x-init="initApp()">
 
-function doGet(e) {
-  return processApiRequest({ action: "getAll" });
-}
+  <!-- TOAST NOTIFICATION -->
+  <div x-show="toast.show" x-transition x-cloak
+       class="fixed top-5 right-5 z-50 max-w-sm px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium flex items-center gap-2"
+       :class="toast.type === 'error' ? 'bg-red-600' : 'bg-emerald-600'">
+    <span x-text="toast.message"></span>
+  </div>
 
-function doPost(e) {
-  let payload = {};
-  try {
-    if (e && e.postData && e.postData.contents) {
-      payload = JSON.parse(e.postData.contents);
-    }
-  } catch (err) {
-    return buildJson({ status: "error", message: "Format JSON tidak valid: " + err.message });
-  }
-  return processApiRequest(payload);
-}
+  <!-- LOADING OVERLAY -->
+  <div x-show="loading" x-cloak class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 flex items-center justify-center">
+    <div class="bg-white px-6 py-4 rounded-xl shadow-xl flex items-center gap-3">
+      <div class="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      <span class="text-sm font-semibold text-slate-700">Memproses data ke server...</span>
+    </div>
+  </div>
 
-function processApiRequest(payload) {
-  const lock = LockService.getScriptLock();
-  lock.tryLock(10000);
+  <!-- HALAMAN LOGIN -->
+  <div x-show="!isAuthenticated" x-cloak class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-8">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl mb-3">
+          ISO
+        </div>
+        <h1 class="text-2xl font-bold text-slate-900">HRIS ISO 9001</h1>
+        <p class="text-xs text-slate-500 mt-1">Sistem Manajemen SDM, WLA, KPI & Audit Mutu</p>
+      </div>
 
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const action = payload.action || "getAll";
+      <div class="mb-5 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-600">Endpoint API Google Apps Script</span>
+          <button type="button" @click="showApiConfig = !showApiConfig" class="text-xs text-blue-600 hover:underline">
+            <span x-text="showApiConfig ? 'Tutup' : 'Atur URL'"></span>
+          </button>
+        </div>
+        <div x-show="showApiConfig || !apiUrl" class="mt-2">
+          <input type="url" x-model="apiUrl" @change="saveApiUrl()"
+                 placeholder="https://script.google.com/macros/s/.../exec"
+                 class="w-full text-xs px-3 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-blue-500 outline-none" />
+          <p class="text-[11px] text-slate-400 mt-1">Tempel URL Web App GAS Anda di sini (aman, tanpa ID Spreadsheet).</p>
+        </div>
+      </div>
 
-    if (action === "getAll") {
-      const data = {};
-      Object.keys(TABLES_SCHEMA).forEach(tbl => {
-        data[tbl] = readTable(ss, tbl);
-      });
-      return buildJson({ status: "success", data });
-    }
+      <form @submit.prevent="login()" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">Nomor Induk Karyawan (NIK)</label>
+          <input type="text" x-model="loginForm.nik" required placeholder="Contoh: ADM001 / STF001"
+                 class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-600 outline-none uppercase" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">Password</label>
+          <input type="password" x-model="loginForm.password" required placeholder="••••••••"
+                 class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-600 outline-none" />
+        </div>
+        <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-sm transition shadow-md">
+          Masuk ke Sistem
+        </button>
+      </form>
 
-    const sheetName = payload.sheet;
-    const headers = TABLES_SCHEMA[sheetName];
-    if (!sheetName || !headers) {
-      throw new Error("Nama tabel tidak terdaftar: " + sheetName);
-    }
-    const sheet = ss.getSheetByName(sheetName);
+      <div class="mt-6 pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center">
+        Default Akun Uji Coba: <strong class="text-slate-600">ADM001</strong> (pass: <code class="bg-slate-100 px-1">admin123</code>) | <strong class="text-slate-600">STF001</strong> (pass: <code class="bg-slate-100 px-1">staff123</code>)
+      </div>
+    </div>
+  </div>
 
-    if (action === "addRow") {
-      const rowValues = headers.map(h => payload.row[h] !== undefined ? payload.row[h] : "");
-      sheet.appendRow(rowValues);
-      return buildJson({ status: "success", message: "Data ditambahkan ke " + sheetName });
-    }
+  <!-- APLIKASI UTAMA -->
+  <div x-show="isAuthenticated" x-cloak class="min-h-screen flex flex-col md:flex-row">
 
-    if (action === "updateRow") {
-      const pkIdx = headers.indexOf(payload.pkField);
-      if (pkIdx === -1) throw new Error("Primary key tidak ditemukan");
-      const allData = sheet.getDataRange().getValues();
-      for (let r = 1; r < allData.length; r++) {
-        if (String(allData[r][pkIdx]) === String(payload.pkValue)) {
-          const updated = headers.map(h => payload.row[h] !== undefined ? payload.row[h] : allData[r][headers.indexOf(h)]);
-          sheet.getRange(r + 1, 1, 1, headers.length).setValues([updated]);
-          break;
+    <!-- SIDEBAR NAVIGASI -->
+    <aside class="w-full md:w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <span class="text-white font-bold text-lg tracking-tight">HRIS <span class="text-blue-400">ISO 9001</span></span>
+          <p class="text-[11px] text-slate-400">Quality Management System</p>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-800/60 border-b border-slate-800">
+        <p class="text-sm font-semibold text-white truncate" x-text="user.Nama"></p>
+        <p class="text-xs text-blue-300" x-text="user.Role + ' • ' + user.Dept_ID"></p>
+        <p class="text-[11px] text-slate-400 mt-0.5" x-text="'NIK: ' + user.NIK"></p>
+      </div>
+
+      <nav class="flex-1 p-3 space-y-1 text-sm">
+        <button @click="activeTab = 'dashboard'" :class="activeTab === 'dashboard' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+          <span>Dashboard & Absensi</span>
+        </button>
+        <button @click="activeTab = 'wla'" :class="activeTab === 'wla' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+          <span>Workload Analysis (WLA)</span>
+        </button>
+        <button @click="activeTab = 'kpi'" :class="activeTab === 'kpi' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+          <span>Sasaran Mutu & KPI</span>
+        </button>
+        <button @click="activeTab = 'iso_doc'" :class="activeTab === 'iso_doc' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+          <span>Dokumen SOP / IK ISO</span>
+        </button>
+        <button @click="activeTab = 'ncr'" :class="activeTab === 'ncr' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+          <span>Audit Internal & NCR</span>
+        </button>
+        <template x-if="['Admin', 'HRD'].includes(user.Role)">
+          <button @click="activeTab = 'master'" :class="activeTab === 'master' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'"
+                  class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition">
+            <span>Master Data</span>
+          </button>
+        </template>
+      </nav>
+
+      <div class="p-4 border-t border-slate-800 space-y-2">
+        <button @click="showChangePassModal = true" class="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition">
+          Ganti Password
+        </button>
+        <button @click="logout()" class="w-full py-2 px-3 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-lg text-xs font-semibold transition">
+          Keluar (Logout)
+        </button>
+      </div>
+    </aside>
+
+    <!-- KONTEN UTAMA -->
+    <main class="flex-1 p-5 md:p-8 overflow-y-auto">
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-200">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900" x-text="tabTitle()"></h2>
+          <p class="text-xs text-slate-500">Tanggal Sistem: <span class="font-semibold" x-text="data.today"></span> | Sesi Aktif (12 Jam)</p>
+        </div>
+        <button @click="fetchDashboard()" class="self-start sm:self-auto px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-xs font-semibold text-slate-700 shadow-xs">
+          ↻ Sinkronkan Data
+        </button>
+      </div>
+
+      <!-- TAB 1: DASHBOARD & ABSENSI -->
+      <div x-show="activeTab === 'dashboard'" class="space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <p class="text-xs font-semibold text-slate-500 uppercase">Total Karyawan Aktif</p>
+            <p class="text-2xl font-bold text-slate-900 mt-1" x-text="data.stats.totalKaryawan"></p>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <p class="text-xs font-semibold text-slate-500 uppercase">Hadir Hari Ini</p>
+            <p class="text-2xl font-bold text-emerald-600 mt-1" x-text="data.stats.hadirHariIni"></p>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <p class="text-xs font-semibold text-slate-500 uppercase">WLA Menunggu Approval</p>
+            <p class="text-2xl font-bold text-amber-600 mt-1" x-text="data.stats.wlaPending"></p>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <p class="text-xs font-semibold text-slate-500 uppercase">Temuan Audit NCR Open</p>
+            <p class="text-2xl font-bold text-red-600 mt-1" x-text="data.stats.ncrOpen"></p>
+          </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Presensi Kehadiran Harian (Geolocation)</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Lokasi GPS wajib diaktifkan untuk validasi kehadiran sesuai standar operasional.</p>
+              <div class="mt-3 flex flex-wrap gap-3 text-xs">
+                <span class="px-2.5 py-1 rounded-md bg-slate-100 font-medium">
+                  Jam Masuk: <strong x-text="data.todayAbsen ? data.todayAbsen.Jam_Masuk : 'Belum Absen'"></strong>
+                </span>
+                <span class="px-2.5 py-1 rounded-md bg-slate-100 font-medium">
+                  Jam Pulang: <strong x-text="data.todayAbsen ? data.todayAbsen.Jam_Pulang : '-'"></strong>
+                </span>
+                <span class="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-medium">
+                  Status: <strong x-text="data.todayAbsen ? data.todayAbsen.Status : 'Belum Hadir'"></strong>
+                </span>
+              </div>
+            </div>
+            <div class="flex gap-3">
+              <button @click="submitAttendance('clockIn')" :disabled="!!data.todayAbsen"
+                      class="px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                Clock-In Masuk
+              </button>
+              <button @click="submitAttendance('clockOut')" :disabled="!data.todayAbsen || (data.todayAbsen && data.todayAbsen.Jam_Pulang !== '-')"
+                      class="px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                Clock-Out Pulang
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">Riwayat Log Absensi Anda (30 Terakhir)</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">Tanggal</th>
+                  <th class="px-4 py-3">Masuk</th>
+                  <th class="px-4 py-3">Pulang</th>
+                  <th class="px-4 py-3">Koordinat GPS</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3">Menit Efektif</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="row in data.transaksi.myAbsensi" :key="row.Absen_ID">
+                  <tr>
+                    <td class="px-4 py-3 font-medium" x-text="row.Tanggal"></td>
+                    <td class="px-4 py-3" x-text="row.Jam_Masuk"></td>
+                    <td class="px-4 py-3" x-text="row.Jam_Pulang"></td>
+                    <td class="px-4 py-3 font-mono text-[11px]" x-text="row.Koordinat_GPS"></td>
+                    <td class="px-4 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                            :class="row.Status === 'Tepat Waktu' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'"
+                            x-text="row.Status"></span>
+                    </td>
+                    <td class="px-4 py-3 font-semibold" x-text="row.Menit_Efektif + ' mnt'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: WLA -->
+      <div x-show="activeTab === 'wla'" class="space-y-6">
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <h3 class="text-base font-bold text-slate-900 mb-4">Input Aktivitas Harian (Berbasis Jobdesk & SOP ISO)</h3>
+          <form @submit.prevent="submitWLA()" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="lg:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Uraian Tugas (Sesuai Jabatan Anda)</label>
+              <select x-model="wlaForm.jobdesk_id" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs">
+                <option value="">-- Pilih Jobdesk --</option>
+                <template x-for="jd in data.master.myJobdesk" :key="jd.Jobdesk_ID">
+                  <option :value="jd.Jobdesk_ID" x-text="jd.Jobdesk_ID + ' - ' + (jd.Uraian_Pekerjaan || jd.Nama_Tugas)"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Durasi Pengerjaan (Menit)</label>
+              <input type="number" x-model="wlaForm.durasi_menit" required min="1" placeholder="60"
+                     class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Kuantitas Output</label>
+              <input type="number" x-model="wlaForm.output_qty" required min="0" placeholder="1"
+                     class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="lg:col-span-3">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Link Bukti Kerja (Google Drive / Foto / Dokumen)</label>
+              <input type="url" x-model="wlaForm.link_bukti" placeholder="https://drive.google.com/..."
+                     class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="flex items-end">
+              <button type="submit" class="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs">
+                + Simpan Log WLA
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">Daftar Realisasi Beban Kerja (WLA)</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">Tanggal</th>
+                  <th class="px-4 py-3">NIK</th>
+                  <th class="px-4 py-3">Jobdesk ID</th>
+                  <th class="px-4 py-3">Durasi</th>
+                  <th class="px-4 py-3">Output</th>
+                  <th class="px-4 py-3">Bukti</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3" x-show="['Admin','HRD','Manager'].includes(user.Role)">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="w in data.transaksi.wla" :key="w.WLA_ID">
+                  <tr>
+                    <td class="px-4 py-3" x-text="w.Tanggal"></td>
+                    <td class="px-4 py-3 font-semibold" x-text="w.NIK"></td>
+                    <td class="px-4 py-3" x-text="w.Jobdesk_ID"></td>
+                    <td class="px-4 py-3" x-text="w.Durasi_Menit + ' mnt'"></td>
+                    <td class="px-4 py-3 font-bold" x-text="w.Output_Qty"></td>
+                    <td class="px-4 py-3">
+                      <a x-show="w.Link_Bukti && w.Link_Bukti !== '-'" :href="w.Link_Bukti" target="_blank" class="text-blue-600 underline">Lihat Bukti</a>
+                      <span x-show="!w.Link_Bukti || w.Link_Bukti === '-'">-</span>
+                    </td>
+                    <td class="px-4 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                            :class="w.Status_App === 'Approved' ? 'bg-emerald-100 text-emerald-700' : (w.Status_App === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700')"
+                            x-text="w.Status_App"></span>
+                    </td>
+                    <td class="px-4 py-3 space-x-1" x-show="['Admin','HRD','Manager'].includes(user.Role)">
+                      <button x-show="w.Status_App === 'Pending'" @click="approveWLA(w.WLA_ID, 'Approved')"
+                              class="px-2 py-1 bg-emerald-600 text-white rounded text-[11px]">Approve</button>
+                      <button x-show="w.Status_App === 'Pending'" @click="approveWLA(w.WLA_ID, 'Rejected')"
+                              class="px-2 py-1 bg-red-600 text-white rounded text-[11px]">Reject</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: KPI -->
+      <div x-show="activeTab === 'kpi'" class="space-y-6">
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <h3 class="text-base font-bold text-slate-900 mb-3">Sasaran Mutu Departemen (Klausul 6.2 ISO 9001)</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <template x-for="sm in data.master.sarmut" :key="sm.Sarmut_ID">
+              <div class="p-4 border border-blue-100 bg-blue-50/50 rounded-lg">
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-bold text-blue-700" x-text="sm.Sarmut_ID + ' • Dept: ' + sm.Dept_ID"></span>
+                  <span class="text-xs bg-white px-2 py-0.5 rounded border border-blue-200 font-semibold" x-text="'Tahun ' + sm.Tahun"></span>
+                </div>
+                <p class="text-sm font-semibold text-slate-800 mt-1" x-text="sm.Sasaran_Mutu"></p>
+                <p class="text-xs text-slate-600 mt-1">Target Mutu: <strong class="text-emerald-700" x-text="sm.Target + ' ' + sm.Satuan"></strong></p>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div x-show="['Admin','HRD','Manager'].includes(user.Role)" class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <h3 class="text-base font-bold text-slate-900 mb-4">Input Evaluasi KPI Bulanan Karyawan</h3>
+          <form @submit.prevent="submitKPI()" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Periode Bulan (YYYY-MM)</label>
+              <input type="month" x-model="kpiForm.periode_bulan" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Karyawan</label>
+              <select x-model="kpiForm.nik" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs">
+                <option value="">-- Pilih Karyawan --</option>
+                <template x-for="k in data.master.karyawan" :key="k.NIK">
+                  <option :value="k.NIK" x-text="k.NIK + ' - ' + k.Nama + ' (' + k.Jabatan_ID + ')'"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Indikator KPI</label>
+              <select x-model="kpiForm.kpi_id" @change="onSelectKpi()" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs">
+                <option value="">-- Pilih Indikator KPI --</option>
+                <template x-for="kp in data.master.allKPI" :key="kp.KPI_ID">
+                  <option :value="kp.KPI_ID" x-text="kp.KPI_ID + ' - ' + kp.Indikator_KPI + ' (Bobot ' + kp.Bobot_Persen + '%)'"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Target KPI</label>
+              <input type="number" step="any" x-model="kpiForm.target" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Realisasi Pencapaian</label>
+              <div class="flex gap-2">
+                <input type="number" step="any" x-model="kpiForm.realisasi" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+                <button type="button" @click="autoPullWlaOutput()" title="Tarik total output WLA Approved"
+                        class="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 rounded text-[11px] font-semibold shrink-0">
+                  Tarik WLA
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Catatan Atasan</label>
+              <input type="text" x-model="kpiForm.catatan_atasan" placeholder="Evaluasi kinerja..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="md:col-span-3 flex justify-end">
+              <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs">
+                Simpan Skor KPI
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">Hasil Penilaian KPI Bulanan</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">Periode</th>
+                  <th class="px-4 py-3">NIK</th>
+                  <th class="px-4 py-3">KPI ID</th>
+                  <th class="px-4 py-3">Target</th>
+                  <th class="px-4 py-3">Realisasi</th>
+                  <th class="px-4 py-3">Skor Akhir</th>
+                  <th class="px-4 py-3">Catatan</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="ev in data.transaksi.kpiEval" :key="ev.Eval_ID">
+                  <tr>
+                    <td class="px-4 py-3 font-medium" x-text="ev.Periode_Bulan"></td>
+                    <td class="px-4 py-3 font-semibold" x-text="ev.NIK"></td>
+                    <td class="px-4 py-3" x-text="ev.KPI_ID"></td>
+                    <td class="px-4 py-3" x-text="ev.Target"></td>
+                    <td class="px-4 py-3" x-text="ev.Realisasi"></td>
+                    <td class="px-4 py-3 font-bold text-blue-700" x-text="ev.Skor_Akhir"></td>
+                    <td class="px-4 py-3" x-text="ev.Catatan_Atasan"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: DOKUMEN ISO -->
+      <div x-show="activeTab === 'iso_doc'" class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200">
+          <h3 class="text-base font-bold text-slate-900">Daftar Induk Dokumen Terkendali (Klausul 7.5 ISO 9001)</h3>
+          <p class="text-xs text-slate-500">Pastikan hanya menggunakan dokumen dengan status <strong>Berlaku</strong>.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3">No. Dokumen</th>
+                <th class="px-4 py-3">Judul SOP / Instruksi Kerja</th>
+                <th class="px-4 py-3">Revisi</th>
+                <th class="px-4 py-3">Tgl Efektif</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Tautan</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <template x-for="doc in data.master.dokumen" :key="doc.Doc_ID">
+                <tr>
+                  <td class="px-4 py-3 font-mono font-bold" x-text="doc.No_Dokumen"></td>
+                  <td class="px-4 py-3 font-medium" x-text="doc.Judul_SOP"></td>
+                  <td class="px-4 py-3" x-text="doc.Revisi"></td>
+                  <td class="px-4 py-3" x-text="doc.Tgl_Efektif"></td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                          :class="doc.Status_Dokumen === 'Berlaku' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'"
+                          x-text="doc.Status_Dokumen"></span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <a :href="doc.Link_GDrive" target="_blank" class="text-blue-600 hover:underline font-semibold">Buka PDF ↗</a>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 5: AUDIT INTERNAL & NCR -->
+      <div x-show="activeTab === 'ncr'" class="space-y-6">
+        <div x-show="['Admin','HRD','Auditor','Manager'].includes(user.Role)" class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+          <h3 class="text-base font-bold text-slate-900 mb-4">Catat Temuan Audit Internal / Non-Conformance Report (NCR)</h3>
+          <form @submit.prevent="submitNCR()" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal Audit</label>
+              <input type="date" x-model="ncrForm.tanggal_audit" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Departemen Terkait</label>
+              <input type="text" x-model="ncrForm.dept_id" required placeholder="Contoh: Produksi" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Klausul ISO 9001:2015</label>
+              <input type="text" x-model="ncrForm.klausul_iso" required placeholder="Contoh: Klausul 8.5.1" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Uraian Temuan Ketidaksesuaian</label>
+              <input type="text" x-model="ncrForm.temuan" required placeholder="Jelaskan bukti objektif ketidaksesuaian..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Batas Waktu CAPA</label>
+              <input type="date" x-model="ncrForm.batas_waktu" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="md:col-span-3">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tindakan Koreksi / Rencana CAPA Awal</label>
+              <input type="text" x-model="ncrForm.tindakan_koreksi" placeholder="Tindakan perbaikan..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+            </div>
+            <div class="md:col-span-3 flex justify-end">
+              <button type="submit" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg text-xs">
+                Terbitkan NCR
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">Log Monitoring NCR & Tindakan Korektif (CAPA)</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">NCR ID</th>
+                  <th class="px-4 py-3">Dept / Klausul</th>
+                  <th class="px-4 py-3">Temuan</th>
+                  <th class="px-4 py-3">Tindakan Koreksi</th>
+                  <th class="px-4 py-3">Due Date</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3" x-show="['Admin','HRD','Auditor','Manager'].includes(user.Role)">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="n in data.transaksi.ncr" :key="n.NCR_ID">
+                  <tr>
+                    <td class="px-4 py-3 font-mono font-bold" x-text="n.NCR_ID"></td>
+                    <td class="px-4 py-3">
+                      <div class="font-semibold" x-text="n.Dept_ID"></div>
+                      <div class="text-[11px] text-slate-500" x-text="n.Klausul_ISO"></div>
+                    </td>
+                    <td class="px-4 py-3 max-w-xs" x-text="n.Temuan"></td>
+                    <td class="px-4 py-3 max-w-xs" x-text="n.Tindakan_Koreksi"></td>
+                    <td class="px-4 py-3" x-text="n.Batas_Waktu"></td>
+                    <td class="px-4 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                            :class="n.Status === 'Closed' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'"
+                            x-text="n.Status"></span>
+                    </td>
+                    <td class="px-4 py-3" x-show="['Admin','HRD','Auditor','Manager'].includes(user.Role)">
+                      <button x-show="n.Status !== 'Closed'" @click="closeNCR(n.NCR_ID)"
+                              class="px-2.5 py-1 bg-emerald-600 text-white rounded text-[11px] font-semibold">
+                        Verifikasi & Close
+                      </button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- TAB 6: MASTER DATA (URUTAN 1 - 7)                         -->
+      <!-- ========================================================= -->
+      <div x-show="activeTab === 'master' && ['Admin', 'HRD'].includes(user.Role)" class="space-y-5">
+
+        <!-- Navigasi Sub-Menu Master Data -->
+        <div class="bg-white p-2 rounded-xl border border-slate-200 shadow-xs flex flex-wrap gap-1.5 text-xs font-semibold">
+          <button @click="masterSubTab = 'departemen'" :class="masterSubTab === 'departemen' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">1. Master Departemen</button>
+          <button @click="masterSubTab = 'jabatan'" :class="masterSubTab === 'jabatan' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">2. Master Jabatan</button>
+          <button @click="masterSubTab = 'jobdesk'" :class="masterSubTab === 'jobdesk' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">3. Master Jobdesk</button>
+          <button @click="masterSubTab = 'wla_master'" :class="masterSubTab === 'wla_master' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">4. Master WLA</button>
+          <button @click="masterSubTab = 'sarmut'" :class="masterSubTab === 'sarmut' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">5. Master Sasaran Mutu</button>
+          <button @click="masterSubTab = 'sop'" :class="masterSubTab === 'sop' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">6. Master SOP/IK</button>
+          <button @click="masterSubTab = 'karyawan'" :class="masterSubTab === 'karyawan' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                  class="px-3 py-2 rounded-lg transition">7. Data Karyawan</button>
+        </div>
+
+        <!-- 1. MASTER DEPARTEMEN -->
+        <div x-show="masterSubTab === 'departemen'" class="space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-4">Tambah Master Departemen</h3>
+            <form @submit.prevent="addMasterDepartemen()" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <input type="text" x-model="newDept.dept_id" required placeholder="Dept_ID (mis: DEPT-04)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDept.dept_nama" required placeholder="Nama Departemen" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDept.kepala_dept" required placeholder="Kepala Departemen" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDept.keterangan" placeholder="Keterangan singkat" class="px-3 py-2 border rounded-lg" />
+              <div class="md:col-span-4 flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+                  + Simpan Departemen
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Dept ID</th>
+                    <th class="px-4 py-3">Nama Departemen</th>
+                    <th class="px-4 py-3">Kepala Departemen</th>
+                    <th class="px-4 py-3">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="d in data.master.departemen" :key="d.Dept_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="d.Dept_ID"></td>
+                      <td class="px-4 py-3 font-medium" x-text="d.Dept_Nama"></td>
+                      <td class="px-4 py-3" x-text="d.Kepala_Dept"></td>
+                      <td class="px-4 py-3" x-text="d.Keterangan"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. MASTER JABATAN (AUTOCOMPLETE DEPARTEMEN + LEADER/KOORDINATOR + SHEET Master_jabatan) -->
+        <div x-show="masterSubTab === 'jabatan'" class="space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-4">Tambah Master Jabatan</h3>
+            <form @submit.prevent="addMasterJabatan()" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <input type="text" x-model="newJabatan.jabatan_id" required placeholder="Jabatan_ID (mis: JAB-04)" class="px-3 py-2 border rounded-lg" />
+              <div>
+                <input type="text" x-model="newJabatan.dept_nama" list="list-departemen" required placeholder="Ketik / Pilih Departemen"
+                       class="w-full px-3 py-2 border rounded-lg" autocomplete="off" />
+                <datalist id="list-departemen">
+                  <template x-for="d in data.master.departemen" :key="d.Dept_ID">
+                    <option :value="d.Dept_Nama" x-text="d.Dept_ID + ' - ' + d.Dept_Nama"></option>
+                  </template>
+                </datalist>
+              </div>
+              <input type="text" x-model="newJabatan.jabatan_nama" required placeholder="Nama Jabatan" class="px-3 py-2 border rounded-lg" />
+              <select x-model="newJabatan.level" class="px-3 py-2 border rounded-lg">
+                <option value="Staff">Staff</option>
+                <option value="Leader / Foreman">Leader / Foreman</option>
+                <option value="Koordinator">Koordinator</option>
+                <option value="Supervisor">Supervisor</option>
+                <option value="Manager">Manager</option>
+                <option value="Auditor">Auditor</option>
+                <option value="Direksi">Direksi</option>
+              </select>
+              <div class="md:col-span-4 flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+                  + Simpan Jabatan
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Jabatan ID</th>
+                    <th class="px-4 py-3">Departemen</th>
+                    <th class="px-4 py-3">Nama Jabatan</th>
+                    <th class="px-4 py-3">Level</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="j in data.master.deptJabatan" :key="j.Jabatan_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="j.Jabatan_ID"></td>
+                      <td class="px-4 py-3" x-text="j.Dept_Nama"></td>
+                      <td class="px-4 py-3 font-medium" x-text="j.Jabatan_Nama"></td>
+                      <td class="px-4 py-3" x-text="j.Level"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. MASTER JOBDESK (FILTER + POP-UP MODAL + 5 KOLOM) -->
+        <div x-show="masterSubTab === 'jobdesk'" class="space-y-4">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-end justify-between gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 text-xs">
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Filter Level Jabatan</label>
+                <select x-model="jobdeskFilter.level" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                  <option value="">-- Semua Level --</option>
+                  <option value="Staff">Staff</option>
+                  <option value="Leader / Foreman">Leader / Foreman</option>
+                  <option value="Koordinator">Koordinator</option>
+                  <option value="Supervisor">Supervisor</option>
+                  <option value="Manager">Manager</option>
+                  <option value="Auditor">Auditor</option>
+                  <option value="Direksi">Direksi</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Filter Nama Jabatan</label>
+                <input type="text" x-model="jobdeskFilter.jabatan" list="list-filter-jabatan" placeholder="Cari nama jabatan..."
+                       class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" autocomplete="off" />
+                <datalist id="list-filter-jabatan">
+                  <template x-for="j in data.master.deptJabatan" :key="j.Jabatan_ID">
+                    <option :value="j.Jabatan_Nama" x-text="j.Level + ' - ' + j.Jabatan_Nama"></option>
+                  </template>
+                </datalist>
+              </div>
+              <div class="flex items-end">
+                <button type="button" @click="jobdeskFilter = { level: '', jabatan: '' }"
+                        class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition">
+                  Reset Filter
+                </button>
+              </div>
+            </div>
+            <div class="shrink-0">
+              <button type="button" @click="showAddJobdeskModal = true"
+                      class="w-full md:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition">
+                + Tambah Jobdesk
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-[11px] text-slate-500">
+              <span>Menampilkan <strong class="text-slate-700" x-text="filteredJobdesk().length"></strong> dari <strong class="text-slate-700" x-text="data.master.allJobdesk.length"></strong> data jobdesk</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Jobdesk ID</th>
+                    <th class="px-4 py-3">Level Jabatan</th>
+                    <th class="px-4 py-3">Nama Jabatan</th>
+                    <th class="px-4 py-3">Uraian Pekerjaan</th>
+                    <th class="px-4 py-3">Frekuensi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="jd in filteredJobdesk()" :key="jd.Jobdesk_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="jd.Jobdesk_ID"></td>
+                      <td class="px-4 py-3" x-text="jd.Level_Jabatan"></td>
+                      <td class="px-4 py-3 font-medium" x-text="jd.Nama_Jabatan"></td>
+                      <td class="px-4 py-3" x-text="jd.Uraian_Pekerjaan"></td>
+                      <td class="px-4 py-3" x-text="jd.Frekuensi"></td>
+                    </tr>
+                  </template>
+                  <tr x-show="filteredJobdesk().length === 0">
+                    <td colspan="5" class="px-4 py-8 text-center text-slate-400">Tidak ada data jobdesk yang sesuai dengan filter.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. MASTER WLA -->
+        <div x-show="masterSubTab === 'wla_master'" class="space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-4">Tambah Standar Master WLA</h3>
+            <form @submit.prevent="addMasterWLA()" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <input type="text" x-model="newWlaMaster.wla_std_id" required placeholder="WLA_Std_ID (mis: WLA-STD-03)" class="px-3 py-2 border rounded-lg" />
+              <select x-model="newWlaMaster.jobdesk_id" required class="px-3 py-2 border rounded-lg">
+                <option value="">-- Pilih Jobdesk --</option>
+                <template x-for="jd in data.master.allJobdesk" :key="jd.Jobdesk_ID">
+                  <option :value="jd.Jobdesk_ID" x-text="jd.Jobdesk_ID + ' - ' + (jd.Uraian_Pekerjaan || jd.Nama_Tugas)"></option>
+                </template>
+              </select>
+              <select x-model="newWlaMaster.kategori_waktu" class="px-3 py-2 border rounded-lg">
+                <option value="Harian">Harian</option>
+                <option value="Mingguan">Mingguan</option>
+                <option value="Bulanan">Bulanan</option>
+                <option value="Insidental">Insidental</option>
+              </select>
+              <input type="text" x-model="newWlaMaster.aktivitas_wla" required placeholder="Uraian Aktivitas WLA" class="md:col-span-2 px-3 py-2 border rounded-lg" />
+              <div class="grid grid-cols-2 gap-2">
+                <input type="number" x-model="newWlaMaster.standar_menit" required min="1" placeholder="Menit" class="px-3 py-2 border rounded-lg" />
+                <input type="text" x-model="newWlaMaster.satuan_output" required placeholder="Satuan (Dokumen)" class="px-3 py-2 border rounded-lg" />
+              </div>
+              <div class="md:col-span-3 flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+                  + Simpan Standar WLA
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">WLA Std ID</th>
+                    <th class="px-4 py-3">Jobdesk ID</th>
+                    <th class="px-4 py-3">Aktivitas WLA</th>
+                    <th class="px-4 py-3">Kategori</th>
+                    <th class="px-4 py-3">Standar Menit</th>
+                    <th class="px-4 py-3">Satuan Output</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="wm in data.master.masterWLA" :key="wm.WLA_Std_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="wm.WLA_Std_ID"></td>
+                      <td class="px-4 py-3" x-text="wm.Jobdesk_ID"></td>
+                      <td class="px-4 py-3 font-medium" x-text="wm.Aktivitas_WLA"></td>
+                      <td class="px-4 py-3" x-text="wm.Kategori_Waktu"></td>
+                      <td class="px-4 py-3 font-semibold" x-text="wm.Standar_Menit + ' mnt'"></td>
+                      <td class="px-4 py-3" x-text="wm.Satuan_Output"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. MASTER SASARAN MUTU -->
+        <div x-show="masterSubTab === 'sarmut'" class="space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-4">Tambah Master Sasaran Mutu</h3>
+            <form @submit.prevent="addMasterSarmut()" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <input type="text" x-model="newSarmut.sarmut_id" required placeholder="Sarmut_ID (mis: SM-02)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newSarmut.dept_id" required placeholder="Departemen (mis: Produksi)" class="px-3 py-2 border rounded-lg" />
+              <input type="number" x-model="newSarmut.tahun" required placeholder="Tahun (2026)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newSarmut.sasaran_mutu" required placeholder="Uraian Sasaran Mutu" class="md:col-span-2 px-3 py-2 border rounded-lg" />
+              <div class="grid grid-cols-2 gap-2">
+                <input type="text" x-model="newSarmut.target" required placeholder="Target (99.5)" class="px-3 py-2 border rounded-lg" />
+                <input type="text" x-model="newSarmut.satuan" required placeholder="Satuan (%)" class="px-3 py-2 border rounded-lg" />
+              </div>
+              <div class="md:col-span-3 flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+                  + Simpan Sasaran Mutu
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Sarmut ID</th>
+                    <th class="px-4 py-3">Departemen</th>
+                    <th class="px-4 py-3">Tahun</th>
+                    <th class="px-4 py-3">Sasaran Mutu</th>
+                    <th class="px-4 py-3">Target</th>
+                    <th class="px-4 py-3">Satuan</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="sm in data.master.sarmut" :key="sm.Sarmut_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="sm.Sarmut_ID"></td>
+                      <td class="px-4 py-3" x-text="sm.Dept_ID"></td>
+                      <td class="px-4 py-3" x-text="sm.Tahun"></td>
+                      <td class="px-4 py-3 font-medium" x-text="sm.Sasaran_Mutu"></td>
+                      <td class="px-4 py-3 font-bold text-blue-700" x-text="sm.Target"></td>
+                      <td class="px-4 py-3" x-text="sm.Satuan"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. MASTER SOP/IK -->
+        <div x-show="masterSubTab === 'sop'" class="space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+            <h3 class="text-base font-bold text-slate-900 mb-4">Tambah Dokumen SOP / IK ISO 9001</h3>
+            <form @submit.prevent="addMasterDokumen()" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <input type="text" x-model="newDoc.doc_id" required placeholder="Doc_ID (DOC-03)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDoc.no_dok" required placeholder="No Dokumen (SOP-PRD-02)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDoc.revisi" required placeholder="Revisi (Rev.00)" class="px-3 py-2 border rounded-lg" />
+              <input type="text" x-model="newDoc.judul" required placeholder="Judul SOP / Instruksi Kerja" class="md:col-span-2 px-3 py-2 border rounded-lg" />
+              <input type="date" x-model="newDoc.tgl_efektif" required class="px-3 py-2 border rounded-lg" />
+              <input type="url" x-model="newDoc.link" required placeholder="Link Google Drive PDF" class="md:col-span-2 px-3 py-2 border rounded-lg" />
+              <button type="submit" class="py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+                + Terbitkan Dokumen ISO
+              </button>
+            </form>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Doc ID</th>
+                    <th class="px-4 py-3">No. Dokumen</th>
+                    <th class="px-4 py-3">Judul SOP / IK</th>
+                    <th class="px-4 py-3">Revisi</th>
+                    <th class="px-4 py-3">Tgl Efektif</th>
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3">Tautan</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="doc in data.master.dokumen" :key="doc.Doc_ID">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="doc.Doc_ID"></td>
+                      <td class="px-4 py-3 font-mono" x-text="doc.No_Dokumen"></td>
+                      <td class="px-4 py-3 font-medium" x-text="doc.Judul_SOP"></td>
+                      <td class="px-4 py-3" x-text="doc.Revisi"></td>
+                      <td class="px-4 py-3" x-text="doc.Tgl_Efektif"></td>
+                      <td class="px-4 py-3">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700" x-text="doc.Status_Dokumen"></span>
+                      </td>
+                      <td class="px-4 py-3">
+                        <a :href="doc.Link_GDrive" target="_blank" class="text-blue-600 hover:underline font-semibold">Buka PDF ↗</a>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. DATA KARYAWAN -->
+        <div x-show="masterSubTab === 'karyawan'" class="space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+              <h3 class="text-base font-bold text-slate-900 mb-4">Registrasi Karyawan Baru</h3>
+              <form @submit.prevent="addMasterKaryawan()" class="space-y-3 text-xs">
+                <div class="grid grid-cols-2 gap-3">
+                  <input type="text" x-model="newEmp.nik" required placeholder="NIK (mis: STF002)" class="px-3 py-2 border rounded-lg uppercase" />
+                  <input type="text" x-model="newEmp.nama" required placeholder="Nama Lengkap" class="px-3 py-2 border rounded-lg" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <input type="email" x-model="newEmp.email" required placeholder="Email" class="px-3 py-2 border rounded-lg" />
+                  <input type="password" x-model="newEmp.password" required placeholder="Password Awal" class="px-3 py-2 border rounded-lg" />
+                </div>
+                <div class="grid grid-cols-3 gap-3">
+                  <select x-model="newEmp.role" class="px-3 py-2 border rounded-lg">
+                    <option value="Staff">Staff</option>
+                    <option value="Manager">Manager</option>
+                    <option value="Auditor">Auditor</option>
+                    <option value="HRD">HRD</option>
+                    <option value="Admin">Admin</option>
+                  </select>
+                  <input type="text" x-model="newEmp.dept_id" required placeholder="Departemen" class="px-3 py-2 border rounded-lg" />
+                  <input type="text" x-model="newEmp.jabatan_id" required placeholder="Jabatan_ID (JAB-03)" class="px-3 py-2 border rounded-lg" />
+                </div>
+                <button type="submit" class="w-full py-2 bg-slate-900 text-white font-semibold rounded-lg">
+                  + Simpan Karyawan
+                </button>
+              </form>
+            </div>
+
+            <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+              <h3 class="text-base font-bold text-slate-900 mb-1">Reset Password Karyawan</h3>
+              <p class="text-xs text-slate-500 mb-4">Gunakan jika karyawan lupa password. Otomatis dienkripsi SHA-256.</p>
+              <form @submit.prevent="resetEmployeePassword()" class="space-y-3 text-xs">
+                <select x-model="resetPassForm.target_nik" required class="w-full px-3 py-2 border border-slate-300 rounded-lg">
+                  <option value="">-- Pilih Karyawan --</option>
+                  <template x-for="k in data.master.karyawan" :key="k.NIK">
+                    <option :value="k.NIK" x-text="k.NIK + ' - ' + k.Nama + ' (' + k.Role + ')'"></option>
+                  </template>
+                </select>
+                <input type="password" x-model="resetPassForm.new_password" required minlength="6"
+                       placeholder="Password Baru (min. 6 karakter)" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                <button type="submit" class="w-full py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg transition">
+                  Reset Password
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200">
+              <h3 class="text-sm font-bold text-slate-800">Daftar Karyawan</h3>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">NIK</th>
+                    <th class="px-4 py-3">Nama</th>
+                    <th class="px-4 py-3">Email</th>
+                    <th class="px-4 py-3">Role</th>
+                    <th class="px-4 py-3">Departemen</th>
+                    <th class="px-4 py-3">Jabatan ID</th>
+                    <th class="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="k in data.master.karyawan" :key="k.NIK">
+                    <tr>
+                      <td class="px-4 py-3 font-mono font-bold" x-text="k.NIK"></td>
+                      <td class="px-4 py-3 font-medium" x-text="k.Nama"></td>
+                      <td class="px-4 py-3" x-text="k.Email"></td>
+                      <td class="px-4 py-3" x-text="k.Role"></td>
+                      <td class="px-4 py-3" x-text="k.Dept_ID"></td>
+                      <td class="px-4 py-3" x-text="k.Jabatan_ID"></td>
+                      <td class="px-4 py-3">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700" x-text="k.Status"></span>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL TAMBAH MASTER JOBDESK -->
+  <div x-show="showAddJobdeskModal" x-cloak class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl p-6" @click.away="showAddJobdeskModal = false">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">Tambah Master Jobdesk</h3>
+        <button type="button" @click="showAddJobdeskModal = false" class="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+      </div>
+      <form @submit.prevent="addMasterJobdesk()" class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Jobdesk ID</label>
+            <input type="text" x-model="newJobdesk.jobdesk_id" required placeholder="Contoh: JD-11"
+                   class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Level Jabatan</label>
+            <select x-model="newJobdesk.level_jabatan" required
+                    class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="">-- Pilih Level Jabatan --</option>
+              <option value="Staff">Staff</option>
+              <option value="Leader / Foreman">Leader / Foreman</option>
+              <option value="Koordinator">Koordinator</option>
+              <option value="Supervisor">Supervisor</option>
+              <option value="Manager">Manager</option>
+              <option value="Auditor">Auditor</option>
+              <option value="Direksi">Direksi</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Nama Jabatan</label>
+            <input type="text" x-model="newJobdesk.nama_jabatan" list="list-nama-jabatan-modal" required placeholder="Ketik / Pilih Nama Jabatan"
+                   class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" autocomplete="off" />
+            <datalist id="list-nama-jabatan-modal">
+              <template x-for="j in data.master.deptJabatan" :key="j.Jabatan_ID">
+                <option :value="j.Jabatan_Nama" x-text="j.Level + ' - ' + j.Jabatan_Nama"></option>
+              </template>
+            </datalist>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Frekuensi</label>
+            <select x-model="newJobdesk.frekuensi"
+                    class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="Harian">Harian</option>
+              <option value="Mingguan">Mingguan</option>
+              <option value="Bulanan">Bulanan</option>
+              <option value="Tahunan">Tahunan</option>
+              <option value="Insidental">Insidental</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Uraian Pekerjaan</label>
+          <textarea x-model="newJobdesk.uraian_pekerjaan" required rows="3" placeholder="Jelaskan uraian pekerjaan..."
+                    class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" @click="showAddJobdeskModal = false" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+            Batal
+          </button>
+          <button type="submit" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+            Simpan Jobdesk
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL GANTI PASSWORD MANDIRI -->
+  <div x-show="showChangePassModal" x-cloak class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-xl shadow-2xl p-6" @click.away="showChangePassModal = false">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">Ganti Password Mandiri</h3>
+        <button type="button" @click="showChangePassModal = false" class="text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+      </div>
+      <form @submit.prevent="changeMyPassword()" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Password Lama</label>
+          <input type="password" x-model="changePassForm.old_password" required placeholder="Masukkan password saat ini"
+                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Password Baru</label>
+          <input type="password" x-model="changePassForm.new_password" required minlength="6" placeholder="Minimal 6 karakter"
+                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Konfirmasi Password Baru</label>
+          <input type="password" x-model="changePassForm.confirm_password" required minlength="6" placeholder="Ulangi password baru"
+                 class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" @click="showChangePassModal = false" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+            Batal
+          </button>
+          <button type="submit" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
+            Simpan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- LOGIC JAVASCRIPT (ALPINE.JS) -->
+  <script>
+    const DEFAULT_API_URL = '';
+
+    function hrisApp() {
+      return {
+        apiUrl: localStorage.getItem('HRIS_GAS_URL') || DEFAULT_API_URL,
+        showApiConfig: false,
+        token: localStorage.getItem('HRIS_TOKEN') || '',
+        user: JSON.parse(localStorage.getItem('HRIS_USER') || '{}'),
+        isAuthenticated: false,
+        loading: false,
+        activeTab: 'dashboard',
+        masterSubTab: 'departemen',
+        toast: { show: false, message: '', type: 'success' },
+
+        loginForm: { nik: '', password: '' },
+        wlaForm: { jobdesk_id: '', durasi_menit: 60, output_qty: 1, link_bukti: '' },
+        kpiForm: { periode_bulan: '', nik: '', kpi_id: '', target: 0, realisasi: 0, bobot: 100, catatan_atasan: '' },
+        ncrForm: { tanggal_audit: '', dept_id: '', klausul_iso: '', temuan: '', batas_waktu: '', tindakan_koreksi: '' },
+
+        newEmp: { nik: '', nama: '', email: '', password: '', role: 'Staff', dept_id: '', jabatan_id: '' },
+        newSarmut: { sarmut_id: '', dept_id: '', tahun: '2026', sasaran_mutu: '', target: '', satuan: '%' },
+        newDoc: { doc_id: '', no_dok: '', judul: '', revisi: 'Rev.00', tgl_efektif: '', link: '' },
+        newJobdesk: { jobdesk_id: '', level_jabatan: '', nama_jabatan: '', uraian_pekerjaan: '', frekuensi: 'Harian' },
+        showAddJobdeskModal: false,
+        jobdeskFilter: { level: '', jabatan: '' },
+        newJabatan: { jabatan_id: '', dept_nama: '', jabatan_nama: '', level: 'Staff' },
+        newDept: { dept_id: '', dept_nama: '', kepala_dept: '', keterangan: '' },
+        newWlaMaster: { wla_std_id: '', jobdesk_id: '', aktivitas_wla: '', kategori_waktu: 'Harian', standar_menit: 30, satuan_output: 'Dokumen' },
+
+        showChangePassModal: false,
+        changePassForm: { old_password: '', new_password: '', confirm_password: '' },
+        resetPassForm: { target_nik: '', new_password: '' },
+
+        data: {
+          today: '',
+          todayAbsen: null,
+          master: { departemen: [], deptJabatan: [], dokumen: [], sarmut: [], myJobdesk: [], allJobdesk: [], masterWLA: [], myKPI: [], allKPI: [], karyawan: [] },
+          transaksi: { myAbsensi: [], wla: [], kpiEval: [], ncr: [] },
+          stats: { totalKaryawan: 0, hadirHariIni: 0, wlaPending: 0, ncrOpen: 0 }
+        },
+
+        initApp() {
+          if (this.token && this.user.NIK) {
+            this.isAuthenticated = true;
+            this.fetchDashboard();
+          }
+        },
+
+        saveApiUrl() {
+          localStorage.setItem('HRIS_GAS_URL', this.apiUrl.trim());
+          this.notify('Endpoint API disimpan.');
+        },
+
+        notify(msg, type = 'success') {
+          this.toast = { show: true, message: msg, type };
+          setTimeout(() => { this.toast.show = false; }, 4000);
+        },
+
+        tabTitle() {
+          const titles = {
+            dashboard: 'Dashboard & Presensi Harian',
+            wla: 'Workload Analysis (WLA)',
+            kpi: 'Sasaran Mutu & Evaluasi KPI',
+            iso_doc: 'Dokumen Terkendali ISO 9001',
+            ncr: 'Audit Internal & NCR (CAPA)',
+            master: 'Master Data'
+          };
+          return titles[this.activeTab] || 'HRIS ISO 9001';
+        },
+
+        filteredJobdesk() {
+          const all = this.data.master.allJobdesk || [];
+          const lvl = (this.jobdeskFilter.level || '').toLowerCase();
+          const jab = (this.jobdeskFilter.jabatan || '').toLowerCase().trim();
+          return all.filter(jd => {
+            const matchLevel = !lvl || String(jd.Level_Jabatan || '').toLowerCase() === lvl;
+            const matchJab = !jab || String(jd.Nama_Jabatan || '').toLowerCase().includes(jab);
+            return matchLevel && matchJab;
+          });
+        },
+
+        async apiPost(payload) {
+          if (!this.apiUrl) {
+            this.notify('Harap masukkan URL Google Apps Script terlebih dahulu.', 'error');
+            return null;
+          }
+          this.loading = true;
+          try {
+            const response = await fetch(this.apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ ...payload, token: this.token })
+            });
+            const res = await response.json();
+            if (res.status === 'unauthorized') {
+              this.logout();
+              this.notify(res.message, 'error');
+              return null;
+            }
+            return res;
+          } catch (err) {
+            this.notify('Gagal terhubung ke server GAS: ' + err.message, 'error');
+            return null;
+          } finally {
+            this.loading = false;
+          }
+        },
+
+        async login() {
+          const res = await this.apiPost({
+            action: 'login',
+            nik: this.loginForm.nik,
+            password: this.loginForm.password
+          });
+          if (res && res.status === 'success') {
+            this.token = res.token;
+            this.user = res.user;
+            localStorage.setItem('HRIS_TOKEN', res.token);
+            localStorage.setItem('HRIS_USER', JSON.stringify(res.user));
+            this.isAuthenticated = true;
+            this.notify('Selamat datang, ' + res.user.Nama);
+            this.fetchDashboard();
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
+        },
+
+        logout() {
+          this.token = '';
+          this.user = {};
+          this.isAuthenticated = false;
+          localStorage.removeItem('HRIS_TOKEN');
+          localStorage.removeItem('HRIS_USER');
+        },
+
+        async fetchDashboard() {
+          const res = await this.apiPost({ action: 'getDashboardData' });
+          if (res && res.status === 'success') {
+            this.data = res;
+          }
+        },
+
+        submitAttendance(type) {
+          if (!navigator.geolocation) {
+            this.notify('Browser Anda tidak mendukung Geolocation GPS.', 'error');
+            return;
+          }
+          this.loading = true;
+          navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+              const gpsStr = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+              const res = await this.apiPost({ action: type, gps: gpsStr });
+              if (res) {
+                this.notify(res.message, res.status === 'success' ? 'success' : 'error');
+                if (res.status === 'success') this.fetchDashboard();
+              }
+            },
+            (err) => {
+              this.loading = false;
+              this.notify('Izin lokasi GPS ditolak/gagal: ' + err.message, 'error');
+            },
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        },
+
+        async submitWLA() {
+          const res = await this.apiPost({ action: 'submitWLA', ...this.wlaForm });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.wlaForm = { jobdesk_id: '', durasi_menit: 60, output_qty: 1, link_bukti: '' };
+            this.fetchDashboard();
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
+        },
+
+        async approveWLA(wlaId, statusApp) {
+          const res = await this.apiPost({ action: 'approveWLA', wla_id: wlaId, status_app: statusApp });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.fetchDashboard();
+          }
+        },
+
+        onSelectKpi() {
+          const found = this.data.master.allKPI.find(k => k.KPI_ID === this.kpiForm.kpi_id);
+          if (found) {
+            this.kpiForm.target = found.Target;
+            this.kpiForm.bobot = found.Bobot_Persen;
+          }
+        },
+
+        autoPullWlaOutput() {
+          if (!this.kpiForm.nik) {
+            this.notify('Pilih karyawan terlebih dahulu.', 'error');
+            return;
+          }
+          const totalOutput = this.data.transaksi.wla
+            .filter(w => w.NIK === this.kpiForm.nik && w.Status_App === 'Approved')
+            .reduce((sum, item) => sum + Number(item.Output_Qty || 0), 0);
+          this.kpiForm.realisasi = totalOutput;
+          this.notify('Total output WLA Approved ditarik: ' + totalOutput);
+        },
+
+        async submitKPI() {
+          const res = await this.apiPost({ action: 'submitKPI', ...this.kpiForm });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.fetchDashboard();
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
+        },
+
+        async submitNCR() {
+          const res = await this.apiPost({ action: 'submitNCR', ...this.ncrForm });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.ncrForm = { tanggal_audit: '', dept_id: '', klausul_iso: '', temuan: '', batas_waktu: '', tindakan_koreksi: '' };
+            this.fetchDashboard();
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
+        },
+
+        async closeNCR(ncrId) {
+          const res = await this.apiPost({ action: 'updateNCRStatus', ncr_id: ncrId, status: 'Closed' });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterKaryawan() {
+          const row = [
+            this.newEmp.nik.toUpperCase(), this.newEmp.nama, this.newEmp.email,
+            this.newEmp.password, this.newEmp.role, this.newEmp.dept_id,
+            this.newEmp.jabatan_id, this.user.NIK, 'Aktif'
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'Master_Karyawan', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newEmp = { nik: '', nama: '', email: '', password: '', role: 'Staff', dept_id: '', jabatan_id: '' };
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterSarmut() {
+          const row = [
+            this.newSarmut.sarmut_id, this.newSarmut.dept_id, this.newSarmut.tahun,
+            this.newSarmut.sasaran_mutu, this.newSarmut.target, this.newSarmut.satuan
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'ISO_Sasaran_Mutu', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newSarmut = { sarmut_id: '', dept_id: '', tahun: '2026', sasaran_mutu: '', target: '', satuan: '%' };
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterDokumen() {
+          const row = [
+            this.newDoc.doc_id, this.newDoc.no_dok, this.newDoc.judul,
+            this.newDoc.revisi, this.newDoc.tgl_efektif, this.newDoc.link, 'Berlaku'
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'ISO_Dokumen', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newDoc = { doc_id: '', no_dok: '', judul: '', revisi: 'Rev.00', tgl_efektif: '', link: '' };
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterJobdesk() {
+          const row = [
+            this.newJobdesk.jobdesk_id,
+            this.newJobdesk.level_jabatan,
+            this.newJobdesk.nama_jabatan,
+            this.newJobdesk.uraian_pekerjaan,
+            this.newJobdesk.frekuensi
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'Master_Jobdesk', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newJobdesk = { jobdesk_id: '', level_jabatan: '', nama_jabatan: '', uraian_pekerjaan: '', frekuensi: 'Harian' };
+            this.showAddJobdeskModal = false;
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterJabatan() {
+          const row = [
+            this.newJabatan.jabatan_id, this.newJabatan.dept_nama,
+            this.newJabatan.jabatan_nama, this.newJabatan.level
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'Master_jabatan', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newJabatan = { jabatan_id: '', dept_nama: '', jabatan_nama: '', level: 'Staff' };
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterDepartemen() {
+          const row = [
+            this.newDept.dept_id, this.newDept.dept_nama,
+            this.newDept.kepala_dept, this.newDept.keterangan || '-'
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'Master_Departemen', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newDept = { dept_id: '', dept_nama: '', kepala_dept: '', keterangan: '' };
+            this.fetchDashboard();
+          }
+        },
+
+        async addMasterWLA() {
+          const row = [
+            this.newWlaMaster.wla_std_id, this.newWlaMaster.jobdesk_id,
+            this.newWlaMaster.aktivitas_wla, this.newWlaMaster.kategori_waktu,
+            Number(this.newWlaMaster.standar_menit || 0), this.newWlaMaster.satuan_output
+          ];
+          const res = await this.apiPost({ action: 'addMasterData', tab: 'Master_WLA', row });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.newWlaMaster = { wla_std_id: '', jobdesk_id: '', aktivitas_wla: '', kategori_waktu: 'Harian', standar_menit: 30, satuan_output: 'Dokumen' };
+            this.fetchDashboard();
+          }
+        },
+
+        async changeMyPassword() {
+          if (this.changePassForm.new_password !== this.changePassForm.confirm_password) {
+            this.notify('Konfirmasi password baru tidak cocok.', 'error');
+            return;
+          }
+          const res = await this.apiPost({
+            action: 'changePassword',
+            old_password: this.changePassForm.old_password,
+            new_password: this.changePassForm.new_password
+          });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.changePassForm = { old_password: '', new_password: '', confirm_password: '' };
+            this.showChangePassModal = false;
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
+        },
+
+        async resetEmployeePassword() {
+          const res = await this.apiPost({
+            action: 'resetPassword',
+            target_nik: this.resetPassForm.target_nik,
+            new_password: this.resetPassForm.new_password
+          });
+          if (res && res.status === 'success') {
+            this.notify(res.message);
+            this.resetPassForm = { target_nik: '', new_password: '' };
+          } else if (res) {
+            this.notify(res.message, 'error');
+          }
         }
-      }
-      return buildJson({ status: "success", message: "Data diperbarui di " + sheetName });
+      };
     }
-
-    if (action === "deleteRow") {
-      const pkIdx = headers.indexOf(payload.pkField);
-      if (pkIdx === -1) throw new Error("Primary key tidak ditemukan");
-      const allData = sheet.getDataRange().getValues();
-      for (let r = allData.length - 1; r >= 1; r--) {
-        if (String(allData[r][pkIdx]) === String(payload.pkValue)) {
-          sheet.deleteRow(r + 1);
-          break;
-        }
-      }
-      return buildJson({ status: "success", message: "Data dihapus dari " + sheetName });
-    }
-
-    return buildJson({ status: "error", message: "Aksi tidak dikenali" });
-  } catch (err) {
-    return buildJson({ status: "error", message: err.message });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function readTable(ss, sheetName) {
-  const sheet = ss.getSheetByName(sheetName);
-  if (!sheet || sheet.getLastRow() < 2) return [];
-  const raw = sheet.getDataRange().getValues();
-  const headers = raw[0];
-  return raw.slice(1).map(row => {
-    const obj = {};
-    headers.forEach((h, i) => {
-      let val = row[i];
-      if (val instanceof Date) {
-        val = Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
-      }
-      obj[h] = val;
-    });
-    return obj;
-  });
-}
-
-function buildJson(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+  </script>
+</body>
+</html>
